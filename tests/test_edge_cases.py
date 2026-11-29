@@ -1,4 +1,4 @@
-"""Alle Randfälle aus den Prüfrunden 1 bis 4 zu PR #15 in zwei Tabellen.
+"""Randfälle aus früheren Prüfrunden in zwei Tabellen.
 
 Neue Randfälle kommen als Zeile in die passende Tabelle, nicht als eigener Test.
 """

@@ -16,6 +16,17 @@ PROJECT_WORDS = ("/Users/", "/home/")
 PRIVATE_WORDS_FILE = ROOT / ".fabrik-private-words"
 EMAIL = re.compile(r"[\w.+-]+@([\w-]+(?:\.[\w-]+)+)")
 ALLOWED_EMAIL_DOMAINS = ("example.com", "example.org", "anthropic.com")
+# Adressen, die in Autor, Committer und Trailern der Historie stehen dürfen.
+ALLOWED_COMMIT_EMAILS = ("noreply@github.com", "noreply@anthropic.com")
+# Muster echter Zugangsdaten. Die Muster selbst passen nicht auf diese Zeilen.
+SECRET_PATTERNS = {
+    "GitHub-Token": r"\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{50,})",
+    "Chat-Bot-Token": r"\b\d{8,10}:[A-Za-z0-9_-]{35}\b",
+    "API-Schlüssel": r"\bsk-(?:ant-|proj-)?[A-Za-z0-9_-]{32,}",
+    "AWS-Schlüssel": r"\bAKIA[0-9A-Z]{16}\b",
+    "Slack-Token": r"\bxox[abprs]-[A-Za-z0-9-]{10,}",
+    "privater Schlüssel": r"-{5}BEGIN [A-Z ]*PRIVATE KEY-{5}",
+}
 
 
 class SkillTest(unittest.TestCase):
@@ -205,6 +216,24 @@ def tracked_files():
     return [ROOT / name for name in done.stdout.split("\0") if name and (ROOT / name).is_file()]
 
 
+def secrets_in(text):
+    return [name for name, pattern in SECRET_PATTERNS.items() if re.search(pattern, text)]
+
+
+def commit_email_allowed(email):
+    email = email.strip().lower()
+    return email in ALLOWED_COMMIT_EMAILS or email.endswith("@users.noreply.github.com")
+
+
+def git_history():
+    """Autor, Committer und Text jedes Commits, oder None ohne Git-Historie."""
+    done = subprocess.run(["git", "log", "--all", "-z", "--format=%ae%x1f%ce%x1f%B"],
+                          cwd=ROOT, capture_output=True, text=True, errors="replace")
+    if done.returncode != 0:
+        return None
+    return [entry.split("\x1f", 2) for entry in done.stdout.split("\0") if entry.strip()]
+
+
 class PrivacyTest(unittest.TestCase):
     def test_private_words_file_is_ignored_by_git(self):
         ignored = (ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
@@ -227,9 +256,53 @@ class PrivacyTest(unittest.TestCase):
             text = path.read_text(encoding="utf-8", errors="replace")
             for match in EMAIL.finditer(text):
                 domain = match.group(1).lower()
-                self.assertTrue(domain in ALLOWED_EMAIL_DOMAINS or domain == "users.noreply.github.com"
+                self.assertTrue(domain in ALLOWED_EMAIL_DOMAINS
+                                or match.group(0).lower() in ALLOWED_COMMIT_EMAILS
+                                or domain == "users.noreply.github.com"
                                 and "github-actions" in text[max(0, match.start() - 20):match.end()],
                                 f"{path.relative_to(ROOT)}: {match.group(0)}")
+
+    def test_no_secrets_in_files(self):
+        for path in tracked_files():
+            found = secrets_in(path.read_text(encoding="utf-8", errors="replace"))
+            self.assertFalse(found, f"{path.relative_to(ROOT)}: {', '.join(found)}")
+
+    def test_secret_patterns_detect_examples(self):
+        examples = {
+            "GitHub-Token": "ghp_" + "a1" * 18,
+            "Chat-Bot-Token": "123456789:" + "A" * 35,
+            "API-Schlüssel": "sk-ant-" + "x" * 40,
+            "AWS-Schlüssel": "AKIA" + "Q" * 16,
+            "Slack-Token": "xoxb-" + "1" * 12,
+            "privater Schlüssel": "-" * 5 + "BEGIN OPENSSH PRIVATE KEY" + "-" * 5,
+        }
+        self.assertEqual(set(examples), set(SECRET_PATTERNS))
+        for name, example in examples.items():
+            self.assertEqual(secrets_in(f"wert = {example}\n"), [name])
+        self.assertEqual(secrets_in("Version 0.4.0, Issue #12, Uhrzeit 12:30"), [])
+
+    def test_commit_emails_are_noreply(self):
+        self.assertTrue(commit_email_allowed("41898282+github-actions[bot]@users.noreply.github.com"))
+        self.assertTrue(commit_email_allowed("noreply@anthropic.com"))
+        self.assertFalse(commit_email_allowed("name@example.com"))
+        history = git_history()
+        if history is None:
+            self.skipTest("keine Git-Historie")
+        for author, committer, message in history:
+            trailers = re.findall(r"^[\w-]+-by:.*<([^>]+)>", message, re.M | re.I)
+            for email in (author, committer, *trailers):
+                self.assertTrue(commit_email_allowed(email), f"Commit mit Adresse {email}")
+
+    def test_no_secrets_or_private_words_in_commit_messages(self):
+        history = git_history()
+        if history is None:
+            self.skipTest("keine Git-Historie")
+        words = [w.lower() for w in private_words()]
+        for _, _, message in history:
+            subject = message.splitlines()[0] if message.strip() else ""
+            self.assertFalse(secrets_in(message), f"Commit „{subject}“: Zugangsdaten")
+            for word in words:
+                self.assertNotIn(word, message.lower(), f"Commit „{subject}“: privater Begriff")
 
 
 class VersionTest(unittest.TestCase):
