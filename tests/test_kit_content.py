@@ -21,7 +21,7 @@ ALLOWED_COMMIT_EMAILS = ("noreply@github.com", "noreply@anthropic.com")
 # Muster echter Zugangsdaten. Die Muster selbst passen nicht auf diese Zeilen.
 SECRET_PATTERNS = {
     "GitHub-Token": r"\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{50,})",
-    "Telegram-Bot-Token": r"\b\d{8,10}:[A-Za-z0-9_-]{35}\b",
+    "Chat-Bot-Token": r"\b\d{8,10}:[A-Za-z0-9_-]{35}\b",
     "API-Schlüssel": r"\bsk-(?:ant-|proj-)?[A-Za-z0-9_-]{32,}",
     "AWS-Schlüssel": r"\bAKIA[0-9A-Z]{16}\b",
     "Slack-Token": r"\bxox[abprs]-[A-Za-z0-9-]{10,}",
@@ -270,7 +270,7 @@ class PrivacyTest(unittest.TestCase):
     def test_secret_patterns_detect_examples(self):
         examples = {
             "GitHub-Token": "ghp_" + "a1" * 18,
-            "Telegram-Bot-Token": "123456789:" + "A" * 35,
+            "Chat-Bot-Token": "123456789:" + "A" * 35,
             "API-Schlüssel": "sk-ant-" + "x" * 40,
             "AWS-Schlüssel": "AKIA" + "Q" * 16,
             "Slack-Token": "xoxb-" + "1" * 12,
