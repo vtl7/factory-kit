@@ -12,10 +12,12 @@ Solange die Hauptnummer 0 ist, kann jede Nebenversion (0.x) Inkompatibles mitbri
 
 - Tests gegen Zugangsdaten in eingecheckten Dateien und Commit-Texten sowie gegen andere als noreply-Adressen in Autor, Committer und Trailern. Die CI holt dafür die volle Historie.
 - PR-Vorlage mit Prüfliste zur Diskretion.
+- Konzept für die projektübergreifende Datensammlung (`docs/datensammlung.md`).
 
 ### Geändert
 
-- Diskretion geht in den Arbeitsregeln (`AGENTS.md`) allem anderen vor, auch dem Funktionsstopp.
+- Diskretion geht in den Arbeitsregeln (`AGENTS.md`) allem anderen vor.
+- Die erste Woche gilt als bestanden, der Funktionsstopp ist aufgehoben.
 - Vorgänger sind eingestellt. Entwickelt wird nur noch in diesem öffentlichen Repo.
 - `known_limits.md` ohne Verweise auf Issues eines nicht öffentlichen Repos.
 

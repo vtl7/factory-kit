@@ -1,0 +1,129 @@
+# Datensammlung – Konzept
+
+Stand 29. November 2026. Entwurf, noch kein Auftragsblatt. Bei Widerspruch gilt [`KONZEPT.md`](../KONZEPT.md).
+
+## Ziel
+
+Die Fabrik soll mit der Zeit besser werden, und das sieht nur, wer misst. Jedes neue Modell verändert das Verhalten von Bau und Prüfung, auch wenn am Kit nichts geändert wird. Deshalb sammelt das Kit Daten über seine eigenen Abläufe, in jedem Projekt, in das es eingebunden ist, und führt sie projektübergreifend zusammen.
+
+Gemessen werden Ergebnisse, nicht Ausstoß: ob eine Lieferung abgenommen wurde und Bestand hat, nicht Zeilen, PRs oder Tokens.
+
+## Versprechen an alle Nutzer
+
+Die Datensammlung ist eine Funktion für jeden, der das Kit nutzt. Jeder sammelt nur für sich.
+
+1. **Nur in das eigene private Daten-Repo.** Nichts geht an die Maintainer des Kits oder an Dritte. Das Kit enthält keine Telemetrie.
+2. **Erst nach Einrichtung.** Ohne `fabrik daten einrichten` wird nichts zentral gespeichert. Jedes Projekt kann die Sammlung in `.fabrik/fabrik.yml` abschalten.
+3. **Nur Zählwerte und Kennungen.** Keine Gesprächstexte, keine Prompts, keine Diffs, keine Dateiinhalte, keine Befehlszeilen, keine Pfade. Sitzungsverläufe werden verknüpft, nicht kopiert.
+4. **Offenes Format.** Jedes Feld ist unten beschrieben. Ein Skript lehnt jedes Ereignis mit unbekanntem Feld oder Freitext ab.
+5. **Privat erzwungen.** Ist das Daten-Repo nicht privat, verweigert das Kit das Schreiben.
+
+## Welche Entscheidungen die Daten tragen
+
+In dieser Reihenfolge:
+
+1. **Modell und Stufe je Rolle:** Welche Kombination aus Hersteller, Modell und Stufe baut und prüft mit den wenigsten Runden und den wenigsten späteren Korrekturen?
+2. **Prüfung allein oder über Kreuz:** Prüft Claude allein schlechter als über Kreuz? Verglichen werden nur Aufträge gleicher Größe und Stufe.
+3. **Skill-Anweisungen nachschärfen,** wo Reibung gehäuft auftritt.
+4. **Alte Krücken entfernen,** wenn ein neues Modell sie nicht mehr braucht.
+
+## Kennzahlen
+
+| Kennzahl | Bedeutung | Quelle |
+| --- | --- | --- |
+| Runden bis `APPROVE` | Qualität von Bau und Auftragsblatt | Prüfurteile |
+| Anteil `CHANGES` je Prüfer | Strenge und blinde Flecken je Hersteller und Modell | Prüfurteile |
+| Bestand nach 30 Tagen | Wird gelieferter Code binnen 30 Tagen zurückgenommen oder erneut geändert? | Git |
+| Autonomie | Anteil der Aufträge ohne Eingriff des Product Owners | Issues |
+| Reibungssignale | Runden ab zwei, `Festgefahren`, `Vorfall`, Halt am Nutzungslimit, Eingriff, ungewöhnlich lange Dauer | alle |
+| Dauer | Zeit je Scheibe, je Prüfung und vom Auftragsblatt bis zur Abnahme, jeweils Median und 90. Perzentil | Ereignisse, GitHub |
+| Verbrauch | Partnerläufe und Kontingent je Rolle und Stufe | Ereignisse |
+| Werkzeugnutzung | Werkzeugaufrufe, Werkzeugfehler und abgelehnte Befehle je Sitzung | Sitzungsverläufe |
+
+Reibung wird zuerst nur aus diesen festen Signalen erkannt. Ein Modell als Richter kommt erst dazu, wenn die Signale Reibung zeigen, die sie nicht erklären, und dann nur für auffällige Aufträge.
+
+## Datenquellen
+
+Zwei Arten von Daten, zwei Wege:
+
+**Aus GitHub ableitbar.** Issues mit Größe, Stufe und Labels, die Marker der Prüfurteile an PRs, Merges, Reverts und Vorfälle aus `merge_audit.py`, Commit-Trailer `Gebaut-von` und Kommentare mit dem Präfix `Eingriff:`. Diese Daten liegen schon zentral bei GitHub. Das Kit liest sie beim Sammeln für alle eingetragenen Projekte und legt Abzüge im Daten-Repo ab. Die CI muss dafür nirgends hinschreiben.
+
+**Nur lokal vorhanden.** Partnerläufe, Kontingentstände und Bremsentscheidungen (heute `~/.fabrik/usage.jsonl`), Laufzeiten des Gates und Zählwerte aus den Sitzungsverläufen von Claude und Partner. Die Kit-Skripte im Projekt schreiben sie als Ereignisse in einen lokalen Puffer und senden sie ins Daten-Repo.
+
+Eingriffe zählt heute niemand. Künftig schreibt der Leitstand bei jeder technischen Rettung einen Kommentar mit dem Präfix `Eingriff:` ans Issue. Das ist ein Satz im Skill, kein neues Werkzeug.
+
+## Aufbau
+
+```
+Projekt A ─┐  Kit-Skripte im Projekt        lokaler Puffer        privates Daten-Repo
+Projekt B ─┼─ schreiben Ereignisse ──────▶ ~/.fabrik/puffer/ ──▶ ereignisse/
+Projekt C ─┘  (build, review, gate, …)      fabrik daten senden
+
+GitHub (Issues, Urteile, PRs aller Projekte) ── fabrik daten sammeln ──▶ github/
+
+Daten-Repo ── fabrik daten bericht ──▶ Übersicht über alle Projekte
+```
+
+Gesendet wird am Ende jedes Bau- und Prüfschritts. Klappt das nicht, bleibt das Ereignis im Puffer und geht beim nächsten Mal mit. So funktioniert die Sammlung lokal, in geplanten Aufgaben und in Cloud-Sitzungen.
+
+### Das Daten-Repo
+
+```
+<eigenes-konto>/fabrik-daten   (privat)
+├── projekte.yml                                  Projekte mit Kennung, Repo, seit, Kit-Version
+├── ereignisse/<projekt>/<JJJJ-MM>/<quelle>.jsonl  nur anhängen, eine Datei je Rechner oder Sitzung
+├── github/<projekt>/<JJJJ-MM-TT>.json            Abzüge aus GitHub
+└── schema.md                                     Version und Felder des Formats
+```
+
+Jede Quelle schreibt in eigene Dateien. Deshalb gibt es beim Senden keine Konflikte, nur ein erneutes Holen vor dem Push.
+
+### Ereignisformat
+
+Eine Zeile JSON je Ereignis. Erlaubt sind nur diese Felder, Text nur als Kennung oder als Wert aus einer festen Liste:
+
+| Feld | Inhalt |
+| --- | --- |
+| `schema` | Version des Formats, beginnt bei 1 |
+| `zeit` | Zeitpunkt mit Zeitzone |
+| `ereignis` | `lauf_start`, `lauf_ende`, `bremse`, `gate`, `urteil`, `sitzung`, … |
+| `projekt` | Kennung aus `projekte.yml` |
+| `issue`, `pr`, `scheibe` | Nummern und Scheibe `n/m` |
+| `rolle` | `bauen`, `pruefen`, `design`, `budget` |
+| `hersteller`, `modell`, `stufe` | z. B. `codex`, Modellname, `standard` oder `tief` |
+| `ergebnis` | z. B. `gruen`, `rot`, `APPROVE`, `CHANGES`, `warten` |
+| `dauer_s` | Sekunden |
+| `zaehler` | nur Zahlen, z. B. `werkzeugaufrufe`, `werkzeugfehler`, `abgelehnt` |
+| `kontingent` | Prozent und Reset je Fenster |
+| `kit_version` | Version des Kits im Projekt |
+
+## Das Werkzeug
+
+Ein neuer Befehl `fabrik daten` im Kit, dazu `.claude/fabrik/daten.py` in jedem Projekt für die Ereignisse.
+
+| Befehl | Aufgabe |
+| --- | --- |
+| `fabrik daten einrichten --repo <konto>/<name>` | Daten-Repo anlegen oder prüfen (muss privat sein), Eintrag in `~/.config/fabrik/daten.yml` |
+| `fabrik daten status` | Was gesammelt wird, wohin, Größe des Puffers, letzter Versand, eingetragene Projekte |
+| `fabrik daten senden` | Puffer ins Daten-Repo schieben |
+| `fabrik daten sammeln` | Abzüge aus GitHub für alle eingetragenen Projekte |
+| `fabrik daten bericht` | Übersicht mit den Kennzahlen als statische HTML-Seite, nur Standardbibliothek |
+
+`fabrik init` trägt das Projekt in `projekte.yml` ein, sobald ein Daten-Repo eingerichtet ist.
+
+## Scheiben
+
+1. **Ereignisformat und Puffer:** Prüfer für das Format, `usage.py` schreibt in den Puffer, das bestehende `usage.jsonl` wird übernommen.
+2. **Daten-Repo:** `einrichten`, `senden`, Eintrag durch `fabrik init`, Sperre bei öffentlichem Repo.
+3. **GitHub-Abzüge:** `sammeln` für Urteile, Issues, PRs, Reverts und Eingriffe.
+4. **Bericht:** Kennzahlen für die Entscheidungen 1 und 2, Reibungsliste.
+5. **Sitzungszählwerte:** Zählwerte aus den Verläufen von Claude und Partner, verknüpft mit PR und Issue.
+
+Später: Modell als Richter für auffällige Aufträge, ein fester Satz von Wiederholungsaufträgen für den nächsten Modellwechsel, freiwillige Bewertung einer Lieferung.
+
+## Grenzen
+
+- In Cloud-Sitzungen muss das Daten-Repo erreichbar sein. Sonst bleibt der Puffer liegen und geht verloren, wenn der Container endet.
+- Sitzungsverläufe gibt es nur, solange die jeweilige CLI sie aufhebt.
+- Eine Änderung an den Sammelskripten erreicht ein Projekt erst mit dem nächsten `fabrik init`.
+- Vergleiche zwischen Prüfern taugen nur bei vergleichbaren Aufträgen. Der Bericht zeigt deshalb immer Größe und Stufe mit.

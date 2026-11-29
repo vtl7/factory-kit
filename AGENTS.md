@@ -13,7 +13,7 @@ Das Repo ist öffentlich. Öffentlich sind auch Commits samt Autor und Text, Bra
 - Vorgänger sind eingestellt (siehe `KONZEPT.md`). Keine Verweise auf ihre Repos. Text oder Code daraus nur nach Prüfung auf alle Punkte oben.
 - Eigene Begriffe gehören in die lokale `.fabrik-private-words`. Vor jedem Push laufen die Tests.
 - Im Zweifel weglassen. Ist doch etwas öffentlich geworden: sofort melden, Zugangsdaten widerrufen, Historie bereinigen. Löschen allein genügt nicht.
-- Der Funktionsstopp gilt hier nicht. Ein Fehler bei der Diskretion wird immer sofort behoben.
+- Ein Fehler bei der Diskretion wird immer sofort behoben, vor jeder anderen Arbeit.
 
 ## Sprache
 
@@ -50,6 +50,6 @@ Das Repo ist öffentlich. Öffentlich sind auch Commits samt Autor und Text, Bra
 - Nie direkt auf `main` pushen. Jede Änderung über Branch und PR.
 - Commits nur mit der noreply-Adresse von GitHub, nie mit einer privaten E-Mail-Adresse.
 
-## Funktionsstopp
+## Neue Funktionen
 
-Während der Einführung wird nur behoben, was eine Lieferung blockiert. Neue Funktionen (Router, mehrere Partner, Statusseite, `fabrik update`, Sweeps) erst nach bestandener erster Woche. Ideen kommen als Issue mit Label `Idee`.
+Die erste Woche gilt seit dem 29. November 2026 als bestanden, der Funktionsstopp ist aufgehoben. Ideen kommen als Issue mit Label `Idee`. Größere Funktionen bekommen vor dem Bau ein Konzept unter `docs/`.
