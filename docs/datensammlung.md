@@ -136,7 +136,7 @@ Quelle sind die Issues und PRs bei GitHub, gelesen mit `gh`, und der jüngste Ko
 
 1. **Ereignisformat und Puffer:** Prüfer für das Format, `usage.py` schreibt in den Puffer, das bestehende `usage.jsonl` wird übernommen.
 2. **Daten-Repo:** `einrichten`, `senden`, Eintrag durch `fabrik init`, Sperre bei öffentlichem Repo.
-3. **GitHub-Abzüge:** `sammeln` für Urteile, Issues, PRs, Reverts und Eingriffe.
+3. **GitHub-Abzüge:** `sammeln` für Urteile, Issues, PRs, Reverts, Eingriffe und die Puffer-Kommentare aus Cloud-Sitzungen.
 4. **Dashboard:** Lagebild über alle Projekte, dann Auswertung mit den Kennzahlen für die Entscheidungen 1 und 2 und der Reibungsliste.
 5. **Sitzungszählwerte:** Zählwerte aus den Verläufen von Claude und Partner, verknüpft mit PR und Issue.
 
@@ -144,22 +144,24 @@ Später: Modell als Richter für auffällige Aufträge, ein fester Satz von Wied
 
 ## Grenzen
 
-- In Cloud-Sitzungen muss das Daten-Repo erreichbar sein. Sonst bleibt der Puffer liegen und geht verloren, wenn der Container endet.
+- Cloud-Sitzungen erreichen das Daten-Repo nicht direkt. Ihr Puffer geht über einen Issue-Kommentar (siehe Entscheidungen), bei öffentlichen Projekt-Repos geht er verloren.
 - Sitzungsverläufe gibt es nur, solange die jeweilige CLI sie aufhebt.
 - Eine Änderung an den Sammelskripten erreicht ein Projekt erst mit dem nächsten `fabrik init`.
 - Vergleiche zwischen Prüfern taugen nur bei vergleichbaren Aufträgen. Der Bericht zeigt deshalb immer Größe und Stufe mit.
 
-## Offene Fragen
+## Entscheidungen
 
-1. **Lagebild live oder auf Abruf?** Live heißt: ein lokaler Server fragt GitHub regelmäßig ab und die Seite aktualisiert sich selbst. Auf Abruf heißt: `fabrik dashboard` erzeugt die Seite mit dem Stand des Aufrufs. Auf Abruf ist einfacher und braucht keinen laufenden Prozess. Empfehlung: zuerst auf Abruf, live später.
-2. **Hosting:** nur lokal, oder darf ein Nutzer das Dashboard ausdrücklich hosten? Empfehlung: nur lokal, Hosting erst, wenn es einen privaten Weg gibt.
-3. **Cloud-Sitzungen:** Damit der Puffer nicht verloren geht, muss das Daten-Repo dort erreichbar sein. Zwischenweg wäre, dass eine Cloud-Sitzung ihren Puffer am Ende als Kommentar am Issue ablegt und `sammeln` ihn von dort holt. Zu entscheiden vor Scheibe 2.
+1. **Lagebild auf Abruf.** `fabrik dashboard` erzeugt die Seite mit dem Stand des Aufrufs, ohne laufenden Prozess. Ein Live-Modus mit lokalem Server kann später dazukommen.
+2. **Nur lokal.** Das Dashboard wird nicht gehostet. Hosting kommt erst in Frage, wenn es einen privaten Weg gibt.
+3. **Cloud-Sitzungen über Issue-Kommentar.** Am Ende einer Cloud-Sitzung hängt das Kit den Puffer als Kommentar mit festem Präfix ans Issue des Auftrags. Der Kommentar enthält nur Zählwerte, ein Skript lehnt Freitext und unbekannte Felder ab. `fabrik daten sammeln` holt diese Kommentare ab und überträgt sie ins private Daten-Repo.
+   - Ist das Projekt-Repo öffentlich, gibt es keinen Kommentar. Der Puffer wird verworfen, und es zählen nur die Daten, die ohnehin bei GitHub liegen.
+   - Direktes Schreiben ins Daten-Repo aus der Cloud ist eine spätere Erweiterung.
 
 ## Quellen
 
 Alle öffentlich. Übernommen sind nur Ideen, kein Code.
 
-- **V1:** Vortrag über die Auswertung eines Jahres eigener Agenten-Sitzungen: Korrekturen, Abbrüche, Laufdauer, Werkzeug-Mix. Kernaussage: Jedes Modell ändert das Verhalten, und das sieht nur, wer misst. <https://www.youtube.com/watch?v=JNexz3Tbiu8>
-- **V2:** Vortrag über Software-Fabriken, die mit der Zeit dazulernen: alles bewerten, aus vergangenen Sitzungen lernen. <https://www.youtube.com/watch?v=-NFMsM2y0Vk>
+- **V1:** Armin Ronacher, Vortrag über die Auswertung eines Jahres eigener Agenten-Sitzungen: Korrekturen, Abbrüche, Laufdauer, Werkzeug-Mix. Kernaussage: Jedes Modell ändert das Verhalten, und das sieht nur, wer misst. <https://www.youtube.com/watch?v=JNexz3Tbiu8>
+- **V2:** Dex Horthy, Vortrag über Software-Fabriken, die mit der Zeit dazulernen: alles bewerten, aus vergangenen Sitzungen lernen. <https://www.youtube.com/watch?v=-NFMsM2y0Vk>
 - **Reibungssignale und Auswertung:** Produktseiten von Factory zu Signals und Analytics. Die Zahlen dort sind Werbeaussagen. <https://factory.com/news/factory-signals>, <https://factory.com/product/analytics>
 - **Ergebnisse statt Ausstoß:** <https://slopmanifesto.com/>

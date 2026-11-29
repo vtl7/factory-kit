@@ -7,6 +7,7 @@ Dieses Repo ist das Kit selbst. Es wird ganz normal in Claude Code gepflegt. Ma�
 Das Repo ist öffentlich. Öffentlich sind auch Commits samt Autor und Text, Branch-Namen, Issues, PRs, Kommentare, Releases und CI-Logs. Was einmal gepusht ist, bleibt in Forks und Caches, auch nach dem Löschen.
 
 - Keine persönlichen Daten der Maintainer oder Dritter: keine Namen, E-Mail-Adressen, Konten, Rechnernamen, lokalen Pfade oder Orte.
+- Ausnahme: Quellenangaben dürfen die Urheber öffentlicher Vorträge und Texte nennen.
 - Keine Projekte, die mit dem Kit gebaut werden: keine Namen, Repos, Domains, Fachbegriffe, Issues, Messwerte, Logs, Screenshots oder Auswertungen. Erfahrungen aus Einsätzen nur verallgemeinert, ohne Rückschluss auf das Projekt.
 - Keine Zugangsdaten, Tokens, Chat-IDs, Bot-Namen oder internen Adressen, auch nicht abgelaufen.
 - Beispiele, Tests und Doku nur mit erfundenen Namen und `example.com`.
