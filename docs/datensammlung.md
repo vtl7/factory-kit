@@ -1,6 +1,6 @@
 # Datensammlung und Dashboard – Konzept
 
-Stand 29. November 2026. Entwurf, noch kein Auftragsblatt. Bei Widerspruch gilt [`KONZEPT.md`](../KONZEPT.md).
+Stand 29. November 2026. Entwurf mit den ersten Entscheidungen, noch kein Auftragsblatt. Bei Widerspruch gilt [`KONZEPT.md`](../KONZEPT.md).
 
 ## Ziel
 
@@ -64,7 +64,9 @@ GitHub (Issues, Urteile, PRs aller Projekte) ── fabrik daten sammeln ──�
 Daten-Repo + GitHub ── fabrik dashboard ──▶ Lagebild und Auswertung, lokal
 ```
 
-Gesendet wird am Ende jedes Bau- und Prüfschritts. Klappt das nicht, bleibt das Ereignis im Puffer und geht beim nächsten Mal mit. So funktioniert die Sammlung lokal, in geplanten Aufgaben und in Cloud-Sitzungen.
+Gesendet wird am Ende jedes Bau- und Prüfschritts. Klappt das nicht, bleibt das Ereignis im Puffer und geht beim nächsten Mal mit. So funktioniert die Sammlung lokal und in geplanten Aufgaben.
+
+**Cloud-Sitzungen** schreiben nicht direkt ins Daten-Repo. Am Ende einer Cloud-Sitzung hängt das Kit den Puffer als Kommentar mit festem Präfix ans Issue des Auftrags, nur mit Zählwerten. Freitext lehnt der Formatprüfer ab. `fabrik daten sammeln` holt diese Kommentare ab und überträgt sie ins Daten-Repo. Ist das Projekt-Repo öffentlich, entfällt der Kommentar: Der Puffer wird verworfen, und es zählen nur die Daten, die ohnehin bei GitHub liegen. Direktes Schreiben aus der Cloud ins Daten-Repo ist eine spätere Erweiterung.
 
 ### Das Daten-Repo
 
@@ -128,9 +130,9 @@ Quelle sind die Issues und PRs bei GitHub, gelesen mit `gh`, und der jüngste Ko
 
 **Auswertung.** Die Kennzahlen oben, je Woche und je Projekt, die Liste der Aufträge mit Reibung und die Vergleiche für die Entscheidungen 1 und 2. Quelle ist das Daten-Repo.
 
-**Technik.** Nur Python-Standardbibliothek. `fabrik dashboard` erzeugt eine eigenständige HTML-Datei ohne externe Skripte, Schriften oder CDN, oder startet einen Server nur auf `127.0.0.1`.
+**Technik.** Nur Python-Standardbibliothek. `fabrik dashboard` erzeugt auf Abruf eine eigenständige HTML-Datei mit dem Stand des Aufrufs, ohne externe Skripte, Schriften oder CDN. Eine Live-Ansicht mit einem Server nur auf `127.0.0.1` kommt später.
 
-**Diskretion.** Das Dashboard bleibt lokal. Das Kit veröffentlicht es nie von selbst. GitHub Pages ist auch aus einem privaten Repo öffentlich sichtbar, außer bei GitHub Enterprise mit privaten Pages. Hosting gibt es deshalb nur ausdrücklich und mit Warnung, und das Kit legt die erzeugte Seite nie ins Daten-Repo.
+**Diskretion.** Das Dashboard bleibt lokal, das Kit bietet kein Hosting. GitHub Pages ist auch aus einem privaten Repo öffentlich sichtbar, außer bei GitHub Enterprise mit privaten Pages. Das Kit legt die erzeugte Seite deshalb nie ins Daten-Repo und veröffentlicht sie nie. Hosting kommt erst in Frage, wenn es einen wirklich privaten Weg gibt.
 
 ## Scheiben
 
@@ -144,18 +146,21 @@ Später: Modell als Richter für auffällige Aufträge, ein fester Satz von Wied
 
 ## Grenzen
 
-- Cloud-Sitzungen erreichen das Daten-Repo nicht direkt. Ihr Puffer geht über einen Issue-Kommentar (siehe Entscheidungen), bei öffentlichen Projekt-Repos geht er verloren.
+- Endet eine Cloud-Sitzung, ohne ihren Puffer als Kommentar abzulegen, gehen dessen Ereignisse verloren. Bei öffentlichen Projekt-Repos zählen aus der Cloud nur die Daten bei GitHub.
+- Die Kommentare mit dem Puffer stehen am Issue, bis `sammeln` sie überträgt. Sie enthalten nur Zählwerte und Kennungen, sind für alle mit Lesezugriff auf das private Projekt-Repo aber sichtbar.
 - Sitzungsverläufe gibt es nur, solange die jeweilige CLI sie aufhebt.
 - Eine Änderung an den Sammelskripten erreicht ein Projekt erst mit dem nächsten `fabrik init`.
 - Vergleiche zwischen Prüfern taugen nur bei vergleichbaren Aufträgen. Der Bericht zeigt deshalb immer Größe und Stufe mit.
 
 ## Entscheidungen
 
-1. **Lagebild auf Abruf.** `fabrik dashboard` erzeugt die Seite mit dem Stand des Aufrufs, ohne laufenden Prozess. Ein Live-Modus mit lokalem Server kann später dazukommen.
-2. **Nur lokal.** Das Dashboard wird nicht gehostet. Hosting kommt erst in Frage, wenn es einen privaten Weg gibt.
-3. **Cloud-Sitzungen über Issue-Kommentar.** Am Ende einer Cloud-Sitzung hängt das Kit den Puffer als Kommentar mit festem Präfix ans Issue des Auftrags. Der Kommentar enthält nur Zählwerte, ein Skript lehnt Freitext und unbekannte Felder ab. `fabrik daten sammeln` holt diese Kommentare ab und überträgt sie ins private Daten-Repo.
-   - Ist das Projekt-Repo öffentlich, gibt es keinen Kommentar. Der Puffer wird verworfen, und es zählen nur die Daten, die ohnehin bei GitHub liegen.
-   - Direktes Schreiben ins Daten-Repo aus der Cloud ist eine spätere Erweiterung.
+Am 29. November 2026 entschieden:
+
+1. **Sammelstelle:** ein eigenes privates Daten-Repo je Nutzer.
+2. **Für wen:** eine Funktion für alle Nutzer des Kits, jeder sammelt nur für sich.
+3. **Lagebild auf Abruf:** `fabrik dashboard` erzeugt die Seite mit dem Stand des Aufrufs. Live später.
+4. **Kein Hosting:** Das Dashboard bleibt lokal.
+5. **Cloud-Sitzungen:** Puffer als Issue-Kommentar mit festem Präfix, abgeholt von `sammeln`. Bei öffentlichen Projekt-Repos kein Kommentar, nur die Daten bei GitHub zählen.
 
 ## Quellen
 
