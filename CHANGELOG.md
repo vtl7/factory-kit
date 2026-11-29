@@ -17,6 +17,7 @@ Solange die Hauptnummer 0 ist, kann jede Nebenversion (0.x) Inkompatibles mitbri
 
 - Diskretion geht in den Arbeitsregeln (`AGENTS.md`) allem anderen vor, auch dem Funktionsstopp.
 - Vorgänger sind eingestellt. Entwickelt wird nur noch in diesem öffentlichen Repo.
+- `known_limits.md` ohne Verweise auf Issues eines nicht öffentlichen Repos.
 
 ## 0.4.0 – 2026-11-27
 
