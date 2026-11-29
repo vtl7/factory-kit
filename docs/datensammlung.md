@@ -6,7 +6,7 @@ Stand 29. November 2026. Entwurf, noch kein Auftragsblatt. Bei Widerspruch gilt 
 
 Die Fabrik soll mit der Zeit besser werden, und das sieht nur, wer misst. Jedes neue Modell verändert das Verhalten von Bau und Prüfung, auch wenn am Kit nichts geändert wird. Deshalb sammelt das Kit Daten über seine eigenen Abläufe, in jedem Projekt, in das es eingebunden ist, und führt sie projektübergreifend zusammen.
 
-Gemessen werden Ergebnisse, nicht Ausstoß: ob eine Lieferung abgenommen wurde und Bestand hat, nicht Zeilen, PRs oder Tokens.
+Gemessen werden Ergebnisse, nicht Ausstoß: ob eine Lieferung abgenommen wurde und Bestand hat, nicht Zeilen, PRs oder Tokens. Die Ideen stammen aus öffentlichen Vorträgen und Texten, siehe [Quellen](#quellen).
 
 ## Versprechen an alle Nutzer
 
@@ -127,3 +127,12 @@ Später: Modell als Richter für auffällige Aufträge, ein fester Satz von Wied
 - Sitzungsverläufe gibt es nur, solange die jeweilige CLI sie aufhebt.
 - Eine Änderung an den Sammelskripten erreicht ein Projekt erst mit dem nächsten `fabrik init`.
 - Vergleiche zwischen Prüfern taugen nur bei vergleichbaren Aufträgen. Der Bericht zeigt deshalb immer Größe und Stufe mit.
+
+## Quellen
+
+Alle öffentlich. Übernommen sind nur Ideen, kein Code.
+
+- **V1:** Vortrag über die Auswertung eines Jahres eigener Agenten-Sitzungen: Korrekturen, Abbrüche, Laufdauer, Werkzeug-Mix. Kernaussage: Jedes Modell ändert das Verhalten, und das sieht nur, wer misst. <https://www.youtube.com/watch?v=JNexz3Tbiu8>
+- **V2:** Vortrag über Software-Fabriken, die mit der Zeit dazulernen: alles bewerten, aus vergangenen Sitzungen lernen. <https://www.youtube.com/watch?v=-NFMsM2y0Vk>
+- **Reibungssignale und Auswertung:** Produktseiten von Factory zu Signals und Analytics. Die Zahlen dort sind Werbeaussagen. <https://factory.com/news/factory-signals>, <https://factory.com/product/analytics>
+- **Ergebnisse statt Ausstoß:** <https://slopmanifesto.com/>
