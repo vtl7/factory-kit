@@ -8,6 +8,16 @@ Solange die Hauptnummer 0 ist, kann jede Nebenversion (0.x) Inkompatibles mitbri
 
 ## Unveröffentlicht
 
+### Hinzugefügt
+
+- Tests gegen Zugangsdaten in eingecheckten Dateien und Commit-Texten sowie gegen andere als noreply-Adressen in Autor, Committer und Trailern. Die CI holt dafür die volle Historie.
+- PR-Vorlage mit Prüfliste zur Diskretion.
+
+### Geändert
+
+- Diskretion geht in den Arbeitsregeln (`AGENTS.md`) allem anderen vor, auch dem Funktionsstopp.
+- Vorgänger sind eingestellt. Entwickelt wird nur noch in diesem öffentlichen Repo.
+
 ## 0.4.0 – 2026-11-27
 
 Erste öffentliche Fassung.

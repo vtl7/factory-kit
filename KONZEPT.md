@@ -76,7 +76,7 @@ Der Stufen-Hook (PreToolUse auf Bash) zielt auf `gh pr merge`, den Merge über d
 1. **Planung in GitHub-Issues,** vollständig von Claude bedient.
 2. **Merge und Ship entscheidet ein Hook nach Stufe,** nicht der Auto-Modus.
 3. **Ohne GitHub Pro.** Der Hook sperrt den normalen Merge-Weg. Einen Umweg meldet ein CI-Schritt nach dem Merge auf `main` als Vorfall und öffnet einen Revert-PR.
-4. **Vorgänger eingefroren:** Die eigenständige Fabrik läuft nicht mehr parallel, damit sie nicht um dasselbe Kontingent konkurriert.
+4. **Vorgänger eingestellt:** Die eigenständige Fabrik und frühere, nicht öffentliche Fassungen des Kits laufen nicht mehr und werden nicht weiterentwickelt. Entwickelt wird nur noch in diesem öffentlichen Repo.
 5. **Einkopieren statt Plugin:** Skills und Hooks liegen im Projekt-Repo, damit sie lokal, in geplanten Aufgaben und in der Cloud laden.
 6. **Nachtschicht startet je Repo einen kopflosen Lauf** im Repo-Ordner, weil eine geplante Aufgabe im Ordner läuft, in dem sie angelegt wurde. In der ersten Woche endet sie am PR.
 7. **Partner austauschbar:** ein Eintrag je Rechner mit Befehlen und Modellstufen. Codex baut vorrangig. Hat der Partner mitgebaut, prüft ein frischer Claude-Subagent. Ohne eingerichteten Partner übernimmt Claude nach den eigenen Kontingentregeln. PR und Issue erhalten `Prüfung: Claude allein`, wenn Claude prüft und mindestens einen Commit selbst gebaut hat.

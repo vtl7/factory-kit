@@ -8,6 +8,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Volle Historie, damit der Diskretionstest Autoren und Commit-Texte prüfen kann.
+          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           # 3.9 gibt es auf ubuntu-latest nicht mehr; lokal läuft das System-python3 3.9.
