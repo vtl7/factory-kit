@@ -85,13 +85,11 @@ Der Stufen-Hook (PreToolUse auf Bash) zielt auf `gh pr merge`, den Merge über d
 
 Die Liste steht in [`kit/fabrik/known_limits.md`](kit/fabrik/known_limits.md). `fabrik init` installiert sie nach `.claude/fabrik/`, und `review.py` gibt sie jedem Prüfer als bekannte Grenzen mit, die kein Fund sind.
 
-## Umfang des Kerns und Funktionsstopp
+## Umfang des Kerns und Ausbau
 
 Im Kern: die vier Skills, Gate, Risiko, Stufen-Hook, Prüf-Skript mit Partner und Rundenzähler, CI-Workflow mit Gate und Merge-Prüfung, `fabrik init` und `fabrik setup`.
 
-Später, erst nach bestandener erster Woche: Router nach Kontingent, mehrere Partner, Statusseite, `fabrik update`, Wartungs-Sweep, Rückblick, Wartbarkeit mit Sperrklinke.
-
-Während der Einführung wird am Kit nur behoben, was eine Lieferung blockiert. Alles andere sammelt der Rückblick.
+Die erste Woche gilt seit dem 29. November 2026 als bestanden, der Funktionsstopp ist aufgehoben. Als Erstes kommt die projektübergreifende Datensammlung mit einem Dashboard, das man einschalten kann. Es deckt Statusseite und Rückblick ab: [`docs/datensammlung.md`](docs/datensammlung.md). Danach in offener Reihenfolge: Router nach Kontingent, mehrere Partner, `fabrik update`, Wartungs-Sweep, Wartbarkeit mit Sperrklinke.
 
 ## Abbruchkriterien
 
