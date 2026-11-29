@@ -1,10 +1,10 @@
-# Datensammlung – Konzept
+# Datensammlung und Dashboard – Konzept
 
 Stand 29. November 2026. Entwurf, noch kein Auftragsblatt. Bei Widerspruch gilt [`KONZEPT.md`](../KONZEPT.md).
 
 ## Ziel
 
-Die Fabrik soll mit der Zeit besser werden, und das sieht nur, wer misst. Jedes neue Modell verändert das Verhalten von Bau und Prüfung, auch wenn am Kit nichts geändert wird. Deshalb sammelt das Kit Daten über seine eigenen Abläufe, in jedem Projekt, in das es eingebunden ist, und führt sie projektübergreifend zusammen.
+Die Fabrik soll mit der Zeit besser werden, und das sieht nur, wer misst. Jedes neue Modell verändert das Verhalten von Bau und Prüfung, auch wenn am Kit nichts geändert wird. Deshalb sammelt das Kit Daten über seine eigenen Abläufe, in jedem Projekt, in das es eingebunden ist, und führt sie projektübergreifend zusammen. Ein Dashboard, das man einschalten kann, zeigt in einem Board, was gerade wo passiert, und was die gesammelten Daten sagen.
 
 Gemessen werden Ergebnisse, nicht Ausstoß: ob eine Lieferung abgenommen wurde und Bestand hat, nicht Zeilen, PRs oder Tokens. Die Ideen stammen aus öffentlichen Vorträgen und Texten, siehe [Quellen](#quellen).
 
@@ -61,7 +61,7 @@ Projekt C ─┘  (build, review, gate, …)      fabrik daten senden
 
 GitHub (Issues, Urteile, PRs aller Projekte) ── fabrik daten sammeln ──▶ github/
 
-Daten-Repo ── fabrik daten bericht ──▶ Übersicht über alle Projekte
+Daten-Repo + GitHub ── fabrik dashboard ──▶ Lagebild und Auswertung, lokal
 ```
 
 Gesendet wird am Ende jedes Bau- und Prüfschritts. Klappt das nicht, bleibt das Ereignis im Puffer und geht beim nächsten Mal mit. So funktioniert die Sammlung lokal, in geplanten Aufgaben und in Cloud-Sitzungen.
@@ -107,16 +107,37 @@ Ein neuer Befehl `fabrik daten` im Kit, dazu `.claude/fabrik/daten.py` in jedem 
 | `fabrik daten status` | Was gesammelt wird, wohin, Größe des Puffers, letzter Versand, eingetragene Projekte |
 | `fabrik daten senden` | Puffer ins Daten-Repo schieben |
 | `fabrik daten sammeln` | Abzüge aus GitHub für alle eingetragenen Projekte |
-| `fabrik daten bericht` | Übersicht mit den Kennzahlen als statische HTML-Seite, nur Standardbibliothek |
+| `fabrik dashboard` | Lagebild und Auswertung über alle Projekte, siehe unten |
 
 `fabrik init` trägt das Projekt in `projekte.yml` ein, sobald ein Daten-Repo eingerichtet ist.
+
+Die Einstellungen liegen je Nutzer in `~/.config/fabrik/daten.yml`: Daten-Repo und ob das Dashboard eingeschaltet ist. Nichts davon steht im Kit-Repo oder im Projekt-Repo. So richtet jeder Nutzer das Kit mit eigenem Daten-Repo und eigenen Projekten ein.
+
+## Das Dashboard
+
+Eingeschaltet wird es mit `fabrik dashboard einschalten`, ausgeschaltet entsprechend. Ein Board mit zwei Ansichten:
+
+**Lagebild jetzt.** Was gerade wo passiert, über alle Projekte aus `projekte.yml`:
+
+- offene Aufträge je Projekt nach Spalte: `Stapel`, `In Arbeit`, `Wartet auf dich`, dazu `Festgefahren`, `Vorfall` und `Dringend`
+- laufende PRs mit Stufe T0 bis T3, Prüfrunde und letztem Urteil
+- was dich braucht: Rückfragen bei T2/T3, `Wartet auf dich`, `Festgefahren`
+- Kontingent der Partner und von Claude, soweit bekannt
+
+Quelle sind die Issues und PRs bei GitHub, gelesen mit `gh`, und der jüngste Kontingentstand aus dem Puffer.
+
+**Auswertung.** Die Kennzahlen oben, je Woche und je Projekt, die Liste der Aufträge mit Reibung und die Vergleiche für die Entscheidungen 1 und 2. Quelle ist das Daten-Repo.
+
+**Technik.** Nur Python-Standardbibliothek. `fabrik dashboard` erzeugt eine eigenständige HTML-Datei ohne externe Skripte, Schriften oder CDN, oder startet einen Server nur auf `127.0.0.1`.
+
+**Diskretion.** Das Dashboard bleibt lokal. Das Kit veröffentlicht es nie von selbst. GitHub Pages ist auch aus einem privaten Repo öffentlich sichtbar, außer bei GitHub Enterprise mit privaten Pages. Hosting gibt es deshalb nur ausdrücklich und mit Warnung, und das Kit legt die erzeugte Seite nie ins Daten-Repo.
 
 ## Scheiben
 
 1. **Ereignisformat und Puffer:** Prüfer für das Format, `usage.py` schreibt in den Puffer, das bestehende `usage.jsonl` wird übernommen.
 2. **Daten-Repo:** `einrichten`, `senden`, Eintrag durch `fabrik init`, Sperre bei öffentlichem Repo.
 3. **GitHub-Abzüge:** `sammeln` für Urteile, Issues, PRs, Reverts und Eingriffe.
-4. **Bericht:** Kennzahlen für die Entscheidungen 1 und 2, Reibungsliste.
+4. **Dashboard:** Lagebild über alle Projekte, dann Auswertung mit den Kennzahlen für die Entscheidungen 1 und 2 und der Reibungsliste.
 5. **Sitzungszählwerte:** Zählwerte aus den Verläufen von Claude und Partner, verknüpft mit PR und Issue.
 
 Später: Modell als Richter für auffällige Aufträge, ein fester Satz von Wiederholungsaufträgen für den nächsten Modellwechsel, freiwillige Bewertung einer Lieferung.
@@ -127,6 +148,12 @@ Später: Modell als Richter für auffällige Aufträge, ein fester Satz von Wied
 - Sitzungsverläufe gibt es nur, solange die jeweilige CLI sie aufhebt.
 - Eine Änderung an den Sammelskripten erreicht ein Projekt erst mit dem nächsten `fabrik init`.
 - Vergleiche zwischen Prüfern taugen nur bei vergleichbaren Aufträgen. Der Bericht zeigt deshalb immer Größe und Stufe mit.
+
+## Offene Fragen
+
+1. **Lagebild live oder auf Abruf?** Live heißt: ein lokaler Server fragt GitHub regelmäßig ab und die Seite aktualisiert sich selbst. Auf Abruf heißt: `fabrik dashboard` erzeugt die Seite mit dem Stand des Aufrufs. Auf Abruf ist einfacher und braucht keinen laufenden Prozess. Empfehlung: zuerst auf Abruf, live später.
+2. **Hosting:** nur lokal, oder darf ein Nutzer das Dashboard ausdrücklich hosten? Empfehlung: nur lokal, Hosting erst, wenn es einen privaten Weg gibt.
+3. **Cloud-Sitzungen:** Damit der Puffer nicht verloren geht, muss das Daten-Repo dort erreichbar sein. Zwischenweg wäre, dass eine Cloud-Sitzung ihren Puffer am Ende als Kommentar am Issue ablegt und `sammeln` ihn von dort holt. Zu entscheiden vor Scheibe 2.
 
 ## Quellen
 

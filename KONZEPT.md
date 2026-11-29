@@ -89,7 +89,7 @@ Die Liste steht in [`kit/fabrik/known_limits.md`](kit/fabrik/known_limits.md). `
 
 Im Kern: die vier Skills, Gate, Risiko, Stufen-Hook, Prüf-Skript mit Partner und Rundenzähler, CI-Workflow mit Gate und Merge-Prüfung, `fabrik init` und `fabrik setup`.
 
-Die erste Woche gilt seit dem 29. November 2026 als bestanden, der Funktionsstopp ist aufgehoben. Als Erstes kommt die projektübergreifende Datensammlung mit Übersicht, sie ersetzt Statusseite und Rückblick: [`docs/datensammlung.md`](docs/datensammlung.md). Danach in offener Reihenfolge: Router nach Kontingent, mehrere Partner, `fabrik update`, Wartungs-Sweep, Wartbarkeit mit Sperrklinke.
+Die erste Woche gilt seit dem 29. November 2026 als bestanden, der Funktionsstopp ist aufgehoben. Als Erstes kommt die projektübergreifende Datensammlung mit einem Dashboard, das man einschalten kann. Es deckt Statusseite und Rückblick ab: [`docs/datensammlung.md`](docs/datensammlung.md). Danach in offener Reihenfolge: Router nach Kontingent, mehrere Partner, `fabrik update`, Wartungs-Sweep, Wartbarkeit mit Sperrklinke.
 
 ## Abbruchkriterien
 
