@@ -13,6 +13,8 @@ Die guten Ideen einer vorher eigenständig betriebenen Software-Fabrik bleiben, 
 - **Bau-Sitzungen:** je Teilauftrag eine Sitzung mit eigenem Worktree. Sie öffnet den PR, merged ihn und schließt das Issue nach der Abnahme.
 - **Ablauf-Skills:** `auftrag`, `bauen`, `pruefen`, `abnahme`, je höchstens etwa 40 Anweisungen.
 - **Harte Sperren:** Gate-Skript, Risiko-Skript, Stufen-Hook, CI-Workflow.
+- **Belege statt Lesen:** Was sich prüfen lässt, muss niemand Zeile für Zeile lesen. Mit Verhaltensänderung verlangt das Gate die Rot-Grün-Probe. Ohne Verhaltensänderung führt es, wenn `equivalence` gesetzt ist, die Gleichheitsprobe aus: derselbe Befehl auf altem und neuem Stand, gleiche Ausgabe ist Pflicht. Das ist der Schattenbetrieb im Kleinen.
+- **Zugangsdaten beim Kit, nicht beim Partner:** Der Partner baut und prüft ohne Tokens und Schlüssel aus der Umgebung. Durch kommt nur, was `umgebung_behalten` nennt.
 - **Geplante Aufgaben:** Nachtschicht und Morgenbericht. Sie kommen nach dem Kern.
 
 ## Ablauf eines Auftrags
@@ -32,6 +34,7 @@ Die Fabrik scheiterte selten am Produktcode, sondern an ihren eigenen Übergaben
 - **Drei Runden je Auftrag, auch über Neustarts:** Gezählt wird jedes Urteil `CHANGES` oder `ESCALATE` am Issue. Nach der dritten Runde heißt der Auftrag „Festgefahren“: genau eine fachliche Frage an den Product Owner, Diagnose in höchstens 30 Zeilen. Zurückgesetzt wird nur mit neuer Voraussetzung. Ohne neuen Diff gibt es keine neue Prüfung.
 - **Issue erst nach Abnahme schließen.** Hält eine Sitzung an, schreibt sie einen Übergabe-Kommentar: Commit, PR, letzter Beleg, genau nächster Schritt.
 - **Vorfall heißt Fehler:** Erwartetes Warten auf den Product Owner ist Status, kein Vorfall.
+- **Erst einordnen, dann melden:** Vor einem Vorfall wird Verify einmal wiederholt, Ship nie. Ist es dann grün, ist es Rauschen und nur ein Hinweis. Sonst nennt das Vorfall-Issue Diagnose und genau einen vorgeschlagenen nächsten Schritt. Der Product Owner soll eine fertige Entscheidung vorfinden, keinen roten Lauf.
 
 ## Modelle und Kontingent
 

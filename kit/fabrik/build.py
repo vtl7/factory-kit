@@ -178,6 +178,7 @@ def launch(root, state_path, args, partner, quota, stage):
         raise lib.FabrikError("Das Arbeitsverzeichnis muss vor dem Bau sauber sein.")
     head = lib.git(["rev-parse", "HEAD"], cwd=root).strip()
     prompt = build_prompt(root, args)
+    env, removed = lib.partner_env(partner)
     # Die Shell wartet auf die Freigabe über stdin. Bei einem Startabbruch läuft kein Partner los.
     wrapper = ('read -r ready || exit 1\n'
                'sh -c "$1" < "/dev/fd/$2" >> "$4" 2>&1\n'
@@ -192,7 +193,7 @@ def launch(root, state_path, args, partner, quota, stage):
             worker = subprocess.Popen(["sh", "-c", wrapper, "build", command,
                                        str(source.fileno()), str(result_path), str(log_path)], stdin=subprocess.PIPE,
                                       pass_fds=(source.fileno(),), stdout=log, stderr=subprocess.STDOUT,
-                                      cwd=root, start_new_session=True)
+                                      cwd=root, env=env, start_new_session=True)
             with worker.stdin:
                 state = {"partner": partner["name"], "issue": args.issue, "slice": args.slice,
                          "head": head, "pid": worker.pid, "log": str(log_path),
@@ -211,6 +212,8 @@ def launch(root, state_path, args, partner, quota, stage):
                     state_path.unlink()
                     raise
     print(f"Modell: {model or 'unbekannt'}, Stufe: {stage}.")
+    if removed:
+        print(f"Zugangsdaten nicht an den Partner weitergegeben: {', '.join(removed)}.")
     print(f"Bau gestartet: {partner['name']}, Issue #{args.issue}, Scheibe {args.slice}, PID {worker.pid}.")
     return 0
 

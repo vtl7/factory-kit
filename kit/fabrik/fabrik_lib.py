@@ -47,6 +47,7 @@ DEFAULTS = {
     "protected_paths": [],
     "ship": None,
     "verify": None,
+    "equivalence": None,
     "main_branch": "main",
     "timeout_s": 1800,
     "risk": {},
@@ -240,6 +241,29 @@ def partner_setting(partner, key, stage):
         if isinstance(value, str) and value.strip():
             return value
     return None
+
+
+# Zugangsdaten bleiben beim Kit, nicht beim Partner: Der Partner baut und prüft ohne
+# Tokens, Passwörter und Schlüssel aus der Umgebung. Nur 'umgebung_behalten' kommt durch.
+SECRET_ENV = re.compile(r"TOKEN(?:_|$)|SECRETS?(?:_|$)|PASSWORD|PASSWD|CREDENTIAL|(?:^|_)KEY$"
+                        r"|(?:^|_)AUTH(?:_|$)", re.I)
+SECRET_ENV_EXACT = {"SSH_AUTH_SOCK", "GIT_ASKPASS", "SSH_ASKPASS", "SUDO_ASKPASS"}
+DEFAULT_ENV_KEEP = ("OPENAI_API_KEY", "CODEX_API_KEY")
+
+
+def partner_env(partner, environ=None):
+    """Umgebung für den Partnerlauf ohne Zugangsdaten. Gibt (env, entfernte Namen) zurück."""
+    environ = dict(os.environ if environ is None else environ)
+    keep = partner.get("umgebung_behalten")
+    if keep is None:
+        keep = list(DEFAULT_ENV_KEEP)
+    if not isinstance(keep, list) or not all(isinstance(k, str) for k in keep):
+        raise FabrikError(f"Für Partner {partner.get('name')}: 'umgebung_behalten' muss eine Liste von Namen sein.")
+    removed = sorted(name for name in environ
+                     if name not in keep and (name.upper() in SECRET_ENV_EXACT or SECRET_ENV.search(name)))
+    for name in removed:
+        del environ[name]
+    return environ, removed
 
 
 def partner_command(partner, role, stage):
@@ -453,15 +477,16 @@ def path_matches(path, patterns):
 
 # --- Processes -----------------------------------------------------------------------
 
-def _run_impl(args, cwd=None, input_text=None, timeout=None):
+def _run_impl(args, cwd=None, input_text=None, timeout=None, env=None):
     done = subprocess.run(args, cwd=cwd, input=input_text, capture_output=True, text=True,
-                          timeout=timeout)
+                          timeout=timeout, env=env)
     return done.returncode, done.stdout, done.stderr
 
 
-def run(args, cwd=None, input_text=None, timeout=None):
+def run(args, cwd=None, input_text=None, timeout=None, env=None):
     """Run a command and return (returncode, stdout, stderr). Tests replace _run_impl."""
-    return _run_impl(args, cwd=cwd, input_text=input_text, timeout=timeout)
+    extra = {"env": env} if env is not None else {}
+    return _run_impl(args, cwd=cwd, input_text=input_text, timeout=timeout, **extra)
 
 
 def gh(args, cwd=None, input_text=None):

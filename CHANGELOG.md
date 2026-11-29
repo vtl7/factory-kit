@@ -12,6 +12,10 @@ Solange die Hauptnummer 0 ist, kann jede Nebenversion (0.x) Inkompatibles mitbri
 
 - Tests gegen Zugangsdaten in eingecheckten Dateien und Commit-Texten sowie gegen andere als noreply-Adressen in Autor, Committer und Trailern. Die CI holt dafür die volle Historie.
 - PR-Vorlage mit Prüfliste zur Diskretion.
+- Gleichheitsprobe im Gate: Ohne Verhaltensänderung führt das Gate den Befehl `equivalence` aus `.fabrik/fabrik.yml` auf der Merge-Base und auf dem neuen Stand aus. Weichen Exitcode oder Ausgabe ab, ist das Gate rot und zeigt den Unterschied. Der Befehl kommt wie `check` aus dem Basiszweig. Ohne Eintrag ändert sich nichts.
+- Der Partner erhält beim Bauen und Prüfen keine Zugangsdaten aus der Umgebung (Tokens, Passwörter, Schlüssel, Anmeldedaten, SSH-Agent). Ausnahmen nennt `umgebung_behalten` in `partner.yml`, ohne Eintrag `OPENAI_API_KEY` und `CODEX_API_KEY`. `build.py start` nennt die entfernten Namen.
+- Skill `abnahme`: Ein Vorfall wird erst eingeordnet. Verify wird einmal wiederholt, Ship nie. Ein echter Vorfall bekommt Diagnose und genau einen vorgeschlagenen nächsten Schritt.
+- Skills `auftrag` und `bauen` kennen die Gleichheitsprobe als Beleg. Sie darf nicht mit `--behavior-change` umgangen werden.
 
 ### Geändert
 

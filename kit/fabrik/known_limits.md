@@ -9,6 +9,8 @@ Diese Grenzen sind dokumentiert und bewusst angenommen. `review.py` übernimmt s
 - Die Workflow-Datei selbst nimmt GitHub aus dem PR. Wer sie ändert, ist T2 und braucht eine Bestätigung. Eine echte Sperre gibt es erst mit Branch-Schutz.
 - Die Ship-Stufe ist die Stufe des PR, aus dem der ausgelieferte Commit stammt.
 - Prüft Claude allein, fehlen die blinden Flecken eines zweiten Herstellers.
+- Die Gleichheitsprobe vergleicht nur Exitcode und Standardausgabe des Befehls `equivalence`. Sie belegt nur, was dieser Befehl ausgibt. Zeitstempel und Zufallswerte muss der Befehl selbst weglassen.
+- Der Partner erhält keine Zugangsdaten aus Umgebungsvariablen. Dateien mit Anmeldedaten im Home-Verzeichnis, etwa von `gh` oder `git`, kann er weiterhin lesen, soweit seine Sandbox es zulässt.
 - Kindprozesse des Partners können nach Bauende noch Dateien ändern. Claude prüft den Diff vor dem Commit. Danach läuft das Gate.
 - In Containern kann ein Zombie-Wrapper ohne Exitdatei `build.py wait` dauerhaft auf Exitcode 9 halten. Auch `build.py clear` bricht dann mit Exitcode 2 ab. Zeigt die Sichtprüfung der Prozessgruppe nur noch Zombies, entferne im betroffenen Worktree nach Prüfung des Diffs gezielt die Zustandsdatei `$(git rev-parse --absolute-git-dir)/fabrik/build.json`.
 - Beim Squash gelangen die `Gebaut-von`-Trailer der einzelnen Commits nicht auf den Hauptzweig. Die Bauherkunft wird am PR geprüft.

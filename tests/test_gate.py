@@ -122,5 +122,97 @@ class GateTest(RepoCase):
         self.assertFalse(result["green"])
 
 
+
+EQUIVALENCE_CONFIG = CONFIG + 'equivalence: "python3 show.py"\n'
+SHOW = "import sys\nsys.path.insert(0, '.')\nfrom src.calc import double\nprint(double(2), double(5))\n"
+
+
+class EquivalenceTest(RepoCase):
+    config = EQUIVALENCE_CONFIG
+
+    def setUp(self):
+        super().setUp()
+        git(self.repo, "checkout", "-q", "main")
+        self.write("src/__init__.py", "")
+        self.write("src/calc.py", "def double(x):\n    return x * 2\n")
+        self.write("show.py", SHOW)
+        self.commit("feature")
+        git(self.repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+        git(self.repo, "checkout", "-q", "-b", "refactor")
+
+    def test_green_when_output_stays_the_same(self):
+        self.write("src/calc.py", "def double(x):\n    return x + x\n")
+        self.commit("refactor")
+        result = gate.run_gate(self.repo, "origin/main")
+        self.assertTrue(result["green"], result["report"])
+        self.assertIn("Gleichheitsprobe grün", result["report"])
+
+    def test_red_with_diff_when_output_changes(self):
+        self.write("src/calc.py", "def double(x):\n    return x * 3\n")
+        self.commit("broken refactor")
+        result = gate.run_gate(self.repo, "origin/main")
+        self.assertFalse(result["green"])
+        self.assertIn("Gleichheitsprobe rot", result["report"])
+        self.assertIn("-4 10", result["report"])
+        self.assertIn("+6 15", result["report"])
+        self.assertIn("Gleichheitsprobe rot", result["review_report"])
+
+    def test_compares_whole_change_against_merge_base(self):
+        self.write("src/calc.py", "def double(x):\n    return x * 3\n")
+        first = self.commit("slice 1 changes output")
+        self.write("src/other.py", "y = 1\n")
+        self.commit("slice 2")
+        result = gate.run_gate(self.repo, "origin/main", slice_base=first)
+        self.assertFalse(result["green"], result["report"])
+
+    def test_red_when_command_fails_on_new_state(self):
+        self.write("src/calc.py", "def double(x):\n    raise ValueError(x)\n")
+        self.commit("crash")
+        result = gate.run_gate(self.repo, "origin/main")
+        self.assertFalse(result["green"])
+        self.assertIn("auf neuem Stand nicht auswertbar", result["report"])
+
+    def test_red_when_command_fails_on_old_state(self):
+        git(self.repo, "checkout", "-q", "main")
+        self.write("show.py", "raise SystemExit(4)\n")
+        self.commit("broken show")
+        git(self.repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+        git(self.repo, "checkout", "-q", "-b", "w")
+        self.write("show.py", SHOW)
+        self.commit("fix show")
+        result = gate.run_gate(self.repo, "origin/main")
+        self.assertFalse(result["green"])
+        self.assertIn("auf altem Stand nicht auswertbar", result["report"])
+
+    def test_skipped_with_behavior_change(self):
+        self.write("src/calc.py", "def double(x):\n    return x * 3\n")
+        self.write("tests/test_calc.py", "import sys\nsys.path.insert(0, '.')\n"
+                   "from src.calc import double\nassert double(2) == 6\n")
+        self.commit("intended change with test")
+        result = gate.run_gate(self.repo, "origin/main", behavior_change=True)
+        self.assertTrue(result["green"], result["report"])
+        self.assertNotIn("Gleichheitsprobe", result["report"])
+
+    def test_command_comes_from_base(self):
+        self.write(".fabrik/fabrik.yml", CONFIG + 'equivalence: "true"\n')
+        self.write("src/calc.py", "def double(x):\n    return x * 3\n")
+        self.commit("weaken probe")
+        result = gate.run_gate(self.repo, "origin/main")
+        self.assertFalse(result["green"])
+        self.assertIn("`python3 show.py`", result["report"])
+
+    def test_no_probe_without_command(self):
+        git(self.repo, "checkout", "-q", "main")
+        self.write(".fabrik/fabrik.yml", CONFIG)
+        self.commit("no probe")
+        git(self.repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+        git(self.repo, "checkout", "-q", "-b", "w")
+        self.write("src/calc.py", "def double(x):\n    return x * 3\n")
+        self.commit("change")
+        result = gate.run_gate(self.repo, "origin/main")
+        self.assertTrue(result["green"], result["report"])
+        self.assertNotIn("Gleichheitsprobe", result["report"])
+
+
 if __name__ == "__main__":
     unittest.main()

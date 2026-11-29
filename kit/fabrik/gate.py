@@ -2,7 +2,7 @@
 # Kit-Datei: Formatierer und Linter des Projekts lassen sie aus.
 # fmt: off
 # ruff: noqa
-"""Gate: check command, protected paths, red-green probe. Green or red, nothing in between.
+"""Gate: check command, protected paths, red-green or equivalence probe. Green or red, nothing in between.
 
 The check command and the protected paths come from .fabrik/fabrik.yml as it is on the base
 branch, so a change cannot weaken its own gate. Only on the very first PR (no config on base yet)
@@ -15,6 +15,7 @@ Exit code 0 = green, 1 = red, 2 = cannot run (config or git problem).
 """
 
 import argparse
+import difflib
 import json
 import os
 import shlex
@@ -22,6 +23,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from contextlib import contextmanager
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -29,6 +31,7 @@ import fabrik_lib as lib  # noqa: E402
 import risk  # noqa: E402
 
 TAIL_LINES = 60
+DIFF_LINES = 40
 SLICE_WARN_LINES = 150
 SHARED_DIRS = ("node_modules", ".venv", "venv")
 
@@ -69,6 +72,57 @@ def protected_violations(changed, config):
     return [path for status, path in changed if status != "A" and lib.path_matches(path, patterns)]
 
 
+@contextmanager
+def base_worktree(root, base):
+    """A temporary checkout of the base, sharing installed dependencies with the work tree."""
+    tmp = Path(tempfile.mkdtemp(prefix="fabrik-gate-"))
+    old = tmp / "base"
+    try:
+        lib.git(["worktree", "add", "--detach", "--quiet", str(old), base], cwd=root)
+        for name in SHARED_DIRS:
+            if (root / name).is_dir() and not (old / name).exists():
+                os.symlink(root / name, old / name)
+        yield old
+    finally:
+        lib.run(["git", "worktree", "remove", "--force", str(old)], cwd=root)
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def equivalence(root, base, config, timeout):
+    """Without a behavior change the equivalence command must give the same output on base and HEAD.
+
+    Like a shadow run: the old state is the reference, the new state has to match it exactly.
+    Compared are exit code and stdout. Returns (ok, message, diff lines)."""
+    command = config["equivalence"]
+    merge_base = lib.git(["merge-base", base, "HEAD"], cwd=root).strip()
+    new = capture(command, root, timeout)
+    if new[0] != 0:
+        return False, (f"Gleichheitsprobe rot: `{command}` auf neuem Stand nicht auswertbar "
+                       f"(Exitcode {new[0]})"), new[2].splitlines()[-TAIL_LINES:]
+    with base_worktree(root, merge_base) as old_root:
+        old = capture(command, old_root, timeout)
+    if old[0] != 0:
+        return False, (f"Gleichheitsprobe rot: `{command}` auf altem Stand nicht auswertbar "
+                       f"(Exitcode {old[0]})"), old[2].splitlines()[-TAIL_LINES:]
+    if old[1] == new[1]:
+        lines = len(new[1].splitlines())
+        return True, f"Gleichheitsprobe grün: `{command}` liefert auf altem und neuem Stand dieselbe Ausgabe ({lines} Zeilen)", []
+    diff = list(difflib.unified_diff(old[1].splitlines(), new[1].splitlines(), "alter Stand",
+                                     "neuer Stand", lineterm="", n=1))
+    return False, (f"Gleichheitsprobe rot: `{command}` liefert auf neuem Stand eine andere Ausgabe. "
+                   "Ohne Verhaltensänderung muss sie gleich bleiben."), diff[:DIFF_LINES]
+
+
+def capture(command, cwd, timeout):
+    """Run the command, return (code or None on timeout, stdout, stderr)."""
+    try:
+        done = subprocess.run(command, shell=True, cwd=cwd, stdin=subprocess.DEVNULL,
+                              capture_output=True, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return None, "", f"Zeitlimit {timeout} s überschritten"
+    return done.returncode, done.stdout, done.stderr
+
+
 def red_green(root, base, config, changed, timeout):
     """New tests must pass on HEAD and fail on the base. Returns (ok, message)."""
     tests = [p for s, p in changed if s in "AM" and lib.path_matches(p, config["test_paths"])]
@@ -81,21 +135,12 @@ def red_green(root, base, config, changed, timeout):
     code, _ = shell(command, root, timeout)
     if code != 0:
         return False, f"Rot-Grün-Probe rot: neue Tests auf neuem Stand nicht grün (Exitcode {code})"
-    tmp = Path(tempfile.mkdtemp(prefix="fabrik-gate-"))
-    old = tmp / "base"
-    try:
-        lib.git(["worktree", "add", "--detach", "--quiet", str(old), base], cwd=root)
-        for name in SHARED_DIRS:
-            if (root / name).is_dir() and not (old / name).exists():
-                os.symlink(root / name, old / name)
+    with base_worktree(root, base) as old:
         for path in tests:
             target = old / path
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(root / path, target)
         code, _ = shell(command, old, timeout)
-    finally:
-        lib.run(["git", "worktree", "remove", "--force", str(old)], cwd=root)
-        shutil.rmtree(tmp, ignore_errors=True)
     if code in config["test_fail_codes"]:
         return True, "Rot-Grün-Probe grün: neuer Stand grün, alter Stand rot"
     detail = "Tests auf altem Stand grün" if code == 0 else f"Testlauf nicht auswertbar (Exitcode {code})"
@@ -127,6 +172,12 @@ def run_gate(root, base, slice_base=None, behavior_change=False, setup=False):
                                 timeout)
         green = green and ok
         lines.append(message)
+    elif config.get("equivalence"):
+        ok, message, detail = equivalence(root, base, config, timeout)
+        green = green and ok
+        lines.append(message)
+        if detail:
+            lines += ["```", *detail, "```"]
     review_lines = lines.copy()
     count = changed_lines(root, slice_base or base)
     if count > SLICE_WARN_LINES:
@@ -152,11 +203,11 @@ def run_gate(root, base, slice_base=None, behavior_change=False, setup=False):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="Gate: Prüfbefehl, geschützte Pfade, Rot-Grün-Probe")
+    parser = argparse.ArgumentParser(description="Gate: Prüfbefehl, geschützte Pfade, Rot-Grün- oder Gleichheitsprobe")
     parser.add_argument("--base", help="Vergleichsstand, Standard origin/<main_branch>")
     parser.add_argument("--slice-base", help="Beginn der aktuellen Scheibe für Probe und Größe")
     parser.add_argument("--behavior-change", action="store_true",
-                        help="Auftrag ändert Verhalten: Rot-Grün-Probe ist Pflicht")
+                        help="Auftrag ändert Verhalten: Rot-Grün-Probe statt Gleichheitsprobe")
     parser.add_argument("--setup", action="store_true", help="vorher 'setup' ausführen (CI)")
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)

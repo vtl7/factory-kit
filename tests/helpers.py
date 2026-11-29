@@ -86,9 +86,9 @@ class FakeGh:
         self.handlers.append((list(prefix), result))
         return self
 
-    def __call__(self, args, cwd=None, input_text=None, timeout=None):
+    def __call__(self, args, cwd=None, input_text=None, timeout=None, env=None):
         if args[0] != "gh":
-            return self.real(args, cwd=cwd, input_text=input_text, timeout=timeout)
+            return self.real(args, cwd=cwd, input_text=input_text, timeout=timeout, env=env)
         rest = list(args[1:])
         self.calls.append(rest)
         for prefix, result in reversed(self.handlers):

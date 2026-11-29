@@ -40,7 +40,7 @@ Im Projektordner:
 | `.claude/skills/{auftrag,bauen,pruefen,abnahme}/` | Ablauf vom Auftragsblatt bis zur Abnahme |
 | `.claude/fabrik/build.py` | Partnerbau starten und abholen. `build.py budget` zeigt Kontingente und Bremsentscheidungen. |
 | `.claude/fabrik/usage.py` | `snapshot` protokolliert lesbare Kontingente. `fabrik setup` zeigt den Crontab-Eintrag für alle 30 Minuten. |
-| `.claude/fabrik/gate.py` | Prüfbefehl, geschützte Pfade, Rot-Grün-Probe |
+| `.claude/fabrik/gate.py` | Prüfbefehl, geschützte Pfade, Rot-Grün-Probe bei Verhaltensänderung, sonst Gleichheitsprobe (`equivalence`) |
 | `.claude/fabrik/risk.py` | Risikostufe T0 bis T3 nach Pfaden, Label an PR und Issue |
 | `.claude/fabrik/stage_hook.py` | PreToolUse-Hook: Merge, Push auf den Hauptzweig, Ship nach Stufe |
 | `.claude/fabrik/review.py` | Prüfung über Kreuz, festes Urteil, drei Runden je Auftrag |
@@ -52,6 +52,8 @@ Im Projektordner:
 ## Partner
 
 `~/.config/fabrik/partner.yml` enthält `bauen`, `pruefen` und `kontingent`. `modelle` und `aufwand` konfigurieren die Stufen `standard` und `tief`. Die Befehle können die Platzhalter `{modell}` und `{aufwand}` ohne Shell-Anführungszeichen einsetzen. Optional liefert `claude_kontingent` den Verbrauch von Claude für `budget` und `snapshot`.
+
+Der Partner erhält beim Bauen und Prüfen keine Zugangsdaten aus der Umgebung: Variablen mit Tokens, Passwörtern, Schlüsseln oder Anmeldedaten entfernt das Kit vor dem Start. Durch kommen nur die Namen aus `umgebung_behalten`, ohne Eintrag `OPENAI_API_KEY` und `CODEX_API_KEY`.
 
 Hat der Partner mitgebaut, prüft ein frischer Claude-Subagent. Ab 90 % im 5-Stunden-Fenster wartet der Auftrag auf den Reset. Nur mit Label `Dringend` darf Claude bei freiem eigenem Kontingent übernehmen. `fabrik init` legt das Label an. Das Nutzungsprotokoll liegt in `~/.fabrik/usage.jsonl`. `FABRIK_USAGE_LOG` überschreibt den Pfad.
 
