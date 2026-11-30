@@ -154,5 +154,33 @@ class TextTest(unittest.TestCase):
         self.assertIsNone(lib.label_stage(["bug"]))
 
 
+
+class PartnerEnvTest(unittest.TestCase):
+    ENV = {"PATH": "/bin", "HOME": "/home/x", "GH_TOKEN": "t", "GITHUB_TOKEN": "t",
+           "ANTHROPIC_API_KEY": "k", "OPENAI_API_KEY": "k", "DB_PASSWORD": "p",
+           "AWS_SECRET_ACCESS_KEY": "s", "SSH_AUTH_SOCK": "/s", "NPM_AUTH_TOKEN": "t",
+           "GOOGLE_APPLICATION_CREDENTIALS": "/c", "GIT_AUTHOR_NAME": "a", "HTTPS_PROXY": "h",
+           "MONKEY": "m", "KEYBOARD": "k", "MAX_THINKING_TOKENS": "1",
+           "CLIENT_SECRETS_FILE": "/f", "SESSION_TOKEN_FILE": "/f"}
+
+    def test_removes_secrets_and_keeps_the_rest(self):
+        env, removed = lib.partner_env({"name": "p"}, self.ENV)
+        self.assertEqual(removed, ["ANTHROPIC_API_KEY", "AWS_SECRET_ACCESS_KEY", "CLIENT_SECRETS_FILE",
+                                   "DB_PASSWORD", "GH_TOKEN", "GITHUB_TOKEN",
+                                   "GOOGLE_APPLICATION_CREDENTIALS", "NPM_AUTH_TOKEN",
+                                   "SESSION_TOKEN_FILE", "SSH_AUTH_SOCK"])
+        self.assertEqual(sorted(env), ["GIT_AUTHOR_NAME", "HOME", "HTTPS_PROXY", "KEYBOARD",
+                                       "MAX_THINKING_TOKENS", "MONKEY", "OPENAI_API_KEY", "PATH"])
+
+    def test_keep_list_replaces_default(self):
+        env, removed = lib.partner_env({"name": "p", "umgebung_behalten": ["GH_TOKEN"]}, self.ENV)
+        self.assertIn("GH_TOKEN", env)
+        self.assertIn("OPENAI_API_KEY", removed)
+
+    def test_invalid_keep_list(self):
+        with self.assertRaises(lib.FabrikError):
+            lib.partner_env({"name": "p", "umgebung_behalten": "GH_TOKEN"}, self.ENV)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -11,6 +11,11 @@ test_cmd: __TEST_CMD__
 test_fail_codes: [1, 2]
 test_paths:
 __TEST_PATHS__
+# Gleichheitsprobe für Aufträge ohne Verhaltensänderung (Refactoring, Umbau, Migration).
+# Der Befehl läuft auf altem und neuem Stand, Exitcode 0 und gleiche Ausgabe sind Pflicht.
+# Er gibt nur aus, was gleich bleiben muss, etwa die Antworten auf feste Beispieleingaben,
+# ohne Zeitstempel oder Zufallswerte. Leer lassen, wenn es keinen solchen Befehl gibt.
+equivalence: ""
 # Pfade, die eine Änderung nicht anfassen darf (Gate wird rot). Neue Dateien sind erlaubt.
 protected_paths: []
 # Auslieferung und Prüfung danach. Leer lassen, wenn es sie nicht gibt.

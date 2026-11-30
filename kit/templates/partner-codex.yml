@@ -9,3 +9,6 @@ aufwand:
 bauen: codex exec -m {modell} -c model_reasoning_effort={aufwand} --sandbox workspace-write -
 pruefen: codex exec -m {modell} -c model_reasoning_effort={aufwand} --sandbox read-only -
 kontingent: "python3 .claude/fabrik/usage.py codex-kontingent"
+# Zugangsdaten aus der Umgebung (Tokens, Passwörter, Schlüssel) erhält der Partner nicht.
+# Durch kommen nur diese Namen, etwa der eigene Schlüssel des Partners.
+umgebung_behalten: [OPENAI_API_KEY, CODEX_API_KEY]

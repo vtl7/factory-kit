@@ -550,10 +550,12 @@ def run_partner(root, partner, role, stage, prompt, quota, issue, pr=None):
     command = lib.partner_command(partner, "pruefen", stage)
     model = lib.partner_setting(partner, "modelle", stage)
     print(f"Modell: {model or 'unbekannt'}, Stufe: {stage}.")
+    env, _ = lib.partner_env(partner)
     usage.log(root, "lauf_start", partner["name"], role, quota, model, stage, issue, pr, "starten")
     outcome = "abgebrochen"
     try:
-        result = lib.run(["sh", "-c", command], cwd=root, input_text=prompt, timeout=PARTNER_TIMEOUT_S)
+        result = lib.run(["sh", "-c", command], cwd=root, input_text=prompt, timeout=PARTNER_TIMEOUT_S,
+                         env=env)
         outcome = f"Exitcode {result[0]}"
     except subprocess.TimeoutExpired as exc:
         outcome = "Zeitlimit erreicht"

@@ -8,7 +8,7 @@ import subprocess
 import sys
 import time
 import unittest
-from contextlib import contextmanager, redirect_stderr
+from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -99,6 +99,28 @@ esac
                      "git commit", "Branches", "Push", "Testergebnis"):
             self.assertIn(part, prompt)
         self.assertIn("Kein Bau", self.call("status"))
+
+    def test_partner_builds_without_credentials_from_environment(self):
+        self.env.update(GH_TOKEN="geheim", OPENAI_API_KEY="eigener-schluessel")
+        self.set_partner("env > partner-env; echo fertig")
+        line = next(l for l in self.start().splitlines() if l.startswith("Zugangsdaten nicht"))
+        self.assertIn("GH_TOKEN", line)
+        self.assertNotIn("OPENAI_API_KEY", line)
+        self.finish(0)
+        seen = (self.repo / "partner-env").read_text()
+        self.assertNotIn("GH_TOKEN", seen)
+        self.assertIn("OPENAI_API_KEY=eigener-schluessel", seen)
+        self.assertIn("PATH=", seen)
+
+    def test_partner_reviews_without_credentials_from_environment(self):
+        partner = {"name": "testpartner", "pruefen": "env"}
+        with mock.patch.dict(os.environ, GH_TOKEN="geheim", FABRIK_USAGE_LOG=str(self.usage_log)), \
+                redirect_stdout(io.StringIO()):
+            code, out, _, _ = review.run_partner(self.repo, partner, "pruefen", "standard", "",
+                                                lib.read_quota(None, self.repo), 3)
+        self.assertEqual(code, 0)
+        self.assertNotIn("GH_TOKEN", out)
+        self.assertIn("PATH=", out)
 
     def test_commit_commands_without_trailers(self):
         self.set_partner("echo x > new-file")

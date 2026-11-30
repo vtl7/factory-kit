@@ -19,7 +19,7 @@ Die Abnahme prüft gegen den Belegvertrag im Issue, nicht gegen neue Wünsche.
 ## Belege abgleichen
 
 7. Lies den Belegvertrag im Issue.
-8. Gehe Kriterium für Kriterium durch und nenne den Beleg: Test, Prüfbefehl mit Exitcode, Verify-Ausgabe, Bildschirmfoto.
+8. Gehe Kriterium für Kriterium durch und nenne den Beleg: Test, Prüfbefehl mit Exitcode, Gleichheitsprobe aus der Gate-Ausgabe, Verify-Ausgabe, Bildschirmfoto.
 9. Nur Belege, die es wirklich gibt. Nichts schätzen, nichts als belegt ausgeben, was nicht lief.
 10. Fehlt ein Beleg, ist das ein Hinweis im Bericht, keine Sperre und kein Grund, neu zu bauen.
 11. Ist ein Kriterium als „Abnahme durch den Product Owner“ markiert, frage ihn im Leitstand und warte auf seine Antwort.
@@ -36,5 +36,9 @@ Die Abnahme prüft gegen den Belegvertrag im Issue, nicht gegen neue Wünsche.
 ## Vorfall
 
 17. Ein Vorfall ist nur unerwartetes Verhalten: Ship oder Verify brechen ab, Daten falsch, Hook oder Gate verhalten sich anders als beschrieben.
-18. Dann ein Issue mit Label `Vorfall`: was passiert ist, was erwartet war, welcher Check es früher hätte finden können.
-19. Warten auf den Product Owner ist Status, kein Vorfall.
+18. Erst einordnen, dann melden. Schlägt Verify fehl, wiederhole es einmal unverändert. Ship nie wiederholen.
+19. Ist Verify beim zweiten Mal grün, ist es Rauschen: kein Vorfall, aber ein Hinweis im Abnahme-Kommentar mit beiden Ausgaben.
+20. Sonst diagnostiziere, bevor du meldest: letzter grüner Stand, betroffener Commit, wahrscheinliche Ursache.
+21. Dann ein Issue mit Label `Vorfall`: was passiert ist, was erwartet war, Diagnose, genau ein vorgeschlagener nächster Schritt und welcher Check es früher hätte finden können. Höchstens 30 Zeilen.
+22. Den Vorschlag nicht selbst auf dem Hauptzweig ausführen. Er geht als neuer Auftrag durch den Leitstand.
+23. Warten auf den Product Owner ist Status, kein Vorfall.
