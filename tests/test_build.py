@@ -13,7 +13,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from helpers import KIT_SCRIPTS, RepoCase, git, lib, pr_json, quota_json
+from helpers import KIT_SCRIPTS, RepoCase, git, git_version, lib, pr_json, quota_json
 import build
 import review
 
@@ -162,12 +162,16 @@ esac
         for key, value, hidden in (("trailer.separators", "=:", False), ("core.commentString", "Co-", True),
                                    ("trailer.separators", "=", True)):
             with self.subTest(key=key, value=value):
+                if key == "core.commentString" and git_version() < (2, 45):
+                    self.skipTest("core.commentString braucht Git ab 2.45")
                 git(self.repo, "config", key, value)
-                self.set_partner("echo x > new-file")
-                self.start()
-                self.assertEqual("erkennt Git diese Trailer nicht" in self.finish(0), hidden)
-                git(self.repo, "config", "--unset", key)
-                (self.repo / "new-file").unlink()
+                try:
+                    self.set_partner("echo x > new-file")
+                    self.start()
+                    self.assertEqual("erkennt Git diese Trailer nicht" in self.finish(0), hidden)
+                finally:
+                    git(self.repo, "config", "--unset", key)
+                    (self.repo / "new-file").unlink(missing_ok=True)
 
     def test_failed_partner_with_changes_prints_commit_commands(self):
         self.set_partner("echo x > new-file; echo kaputt >&2; exit 17")
