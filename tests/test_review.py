@@ -474,6 +474,25 @@ class CompactPromptTest(ReviewCase):
                 self.assertIn(f"{source} hat sich während der Prüfung geändert", out)
                 self.assertFalse(self.pr_comments or self.issue_comments)
 
+    def test_no_verdict_if_basis_changes_while_labels_are_set(self):
+        for body, change, source in (("Refs #3", self.change_order_sheet, "Auftragsblatt"),
+                                     ("Ohne Auftrag", self.change_pr_text, "PR-Text")):
+            with self.subTest(source=source):
+                self.pr_body = body
+                code, prompt = self.call("prompt", "--pr", "7")
+                self.assertEqual(code, 0, prompt)
+
+                def edit_during_label(args):
+                    change()
+                    return 0, "", ""
+
+                self.fake.on(["pr", "edit"], edit_during_label)
+                with mock.patch("sys.stdin", io.StringIO(signed_answer(prompt))):
+                    code, out = self.call("record", "--pr", "7", "--reviewer", "claude")
+                self.assertEqual(code, 2, out)
+                self.assertIn(f"{source} hat sich während der Prüfung geändert", out)
+                self.assertFalse(self.pr_comments or self.issue_comments)
+
     def test_changed_pr_text_without_order_sheet_needs_full_diff(self):
         self.pr_body = "Ohne Auftrag"
         self.set_partner(CHANGES)

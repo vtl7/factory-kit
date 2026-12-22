@@ -477,8 +477,8 @@ def build_prompt(ctx, gate_text, slice_spec=None, pending=None, review_id=None):
     return prompt + diff
 
 
-def record(ctx, answer, reviewer, slice_spec, stage, sheet_hash, pending_digest):
-    """Set labels before posting the verdict to the PR and issue. Returns the exit code."""
+def check_unchanged(ctx, sheet_hash):
+    """Refuse the verdict if head, base, issue or review basis changed since the prompt."""
     current = lib.pr_info(ctx.pr, cwd=ctx.root, fields="headRefOid,baseRefOid,baseRefName,body")
     if current["head_sha"] != ctx.info["head_sha"]:
         raise lib.FabrikError("Der PR-Commit hat sich während der Prüfung geändert. Bitte erneut prüfen.")
@@ -489,6 +489,11 @@ def record(ctx, answer, reviewer, slice_spec, stage, sheet_hash, pending_digest)
     if basis_hash(sheet, current["body"]) != sheet_hash:
         source = "Das Auftragsblatt" if ctx.issue else "Der PR-Text"
         raise lib.FabrikError(f"{source} hat sich während der Prüfung geändert. Bitte erneut prüfen.")
+
+
+def record(ctx, answer, reviewer, slice_spec, stage, sheet_hash, pending_digest):
+    """Set labels before posting the verdict to the PR and issue. Returns the exit code."""
+    check_unchanged(ctx, sheet_hash)
     rounds = ctx.rounds + (0 if answer["urteil"] == "APPROVE" else 1)
     marker = {"urteil": answer["urteil"], "sha": ctx.info["head_sha"], "pruefer": reviewer,
               "pr": ctx.pr, "issue": ctx.issue, "runde": rounds, "slice": slice_spec, "stufe": stage,
@@ -508,6 +513,7 @@ def record(ctx, answer, reviewer, slice_spec, stage, sheet_hash, pending_digest)
         mark_stuck(ctx)
     elif answer["urteil"] == "ESCALATE":
         ctx.label(lib.LABEL_WAITING)
+    check_unchanged(ctx, sheet_hash)  # again: the label calls above take time
     lib.gh(["pr", "comment", str(ctx.pr), "--body", f"{marker_line}\n{body}"], cwd=ctx.root)
     if ctx.issue:
         lib.gh(["issue", "comment", str(ctx.issue), "--body",
