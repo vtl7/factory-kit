@@ -26,6 +26,10 @@ Solange die Hauptnummer 0 ist, kann jede Nebenversion (0.x) Inkompatibles mitbri
 - Ohne Auftragsblatt führt ein geänderter PR-Text in der Folgerunde zur Gesamtprüfung.
 - Passen die Funde der Vorrunde nicht vollständig in den Prompt, folgt eine Gesamtprüfung statt einer gekürzten Fundliste.
 
+### Sicherheit
+
+- Prüfurteile, zurückgesetzte Runden und Eskalationen zählen nur noch von Konten mit Schreibrecht im Repo. Bisher galt jeder Kommentar mit passendem Marker, in einem öffentlichen Repo also auch der eines fremden Kontos. Betroffen sind alle Versionen bis 0.4.0. Wer das Kit in einem öffentlichen Repo nutzt, sollte `fabrik init` neu ausführen.
+
 ## 0.4.0 – 2026-11-27
 
 Erste öffentliche Fassung.
