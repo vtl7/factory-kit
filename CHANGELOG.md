@@ -19,6 +19,7 @@ Solange die Hauptnummer 0 ist, kann jede Nebenversion (0.x) Inkompatibles mitbri
 - Vorgänger sind eingestellt. Entwickelt wird nur noch in diesem öffentlichen Repo.
 - `known_limits.md` ohne Verweise auf Issues eines nicht öffentlichen Repos.
 - Klarstellung im `AGENTS.md`-Block, in `pruefen` und im Konzept: `CHANGES` oder `ESCALATE` führt nie zum Merge. Merge und Ship nur aus Sitzungen, die im Projekt-Repo gestartet sind, weil der Stufen-Hook nur dort wirkt.
+- `known_limits.md` nennt drei Grenzen beim Eintragen eines Urteils.
 
 ### Behoben
 
