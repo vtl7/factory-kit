@@ -278,7 +278,7 @@ class Context:
 
     @cached_property
     def rounds(self):
-        bodies = ([c["body"] for c in self.issue_info.get("comments", [])]
+        bodies = (lib.trusted_bodies(self.issue_info.get("comments"), cwd=self.root)
                   if self.issue else self.info["comments"])
         return lib.rounds_used(bodies)
 

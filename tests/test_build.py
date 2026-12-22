@@ -31,7 +31,7 @@ case "$*" in
   'issue view 3 --json labels') printf '{"labels":%s}\\n' "${TEST_LABELS:-[]}" ;;
   'issue view 3 --json comments')
     if [ -s "$TEST_MARKER" ]; then
-      python3 -c 'import json, sys; print(json.dumps({"comments": [{"body": open(sys.argv[1]).read()}]}))' "$TEST_MARKER"
+      python3 -c 'import json, sys; print(json.dumps({"comments": [{"body": open(sys.argv[1]).read(), "authorAssociation": "OWNER", "author": {"login": "owner"}}]}))' "$TEST_MARKER"
     else
       echo '{}'
     fi ;;

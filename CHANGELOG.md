@@ -19,6 +19,10 @@ Solange die Hauptnummer 0 ist, kann jede Nebenversion (0.x) Inkompatibles mitbri
 - Vorgänger sind eingestellt. Entwickelt wird nur noch in diesem öffentlichen Repo.
 - `known_limits.md` ohne Verweise auf Issues eines nicht öffentlichen Repos.
 
+### Sicherheit
+
+- Prüfurteile, zurückgesetzte Runden und Eskalationen zählen nur noch von Konten mit Schreibrecht im Repo. Bisher galt jeder Kommentar mit passendem Marker, in einem öffentlichen Repo also auch der eines fremden Kontos. Betroffen sind alle Versionen bis 0.4.0. Wer das Kit in einem öffentlichen Repo nutzt, sollte `fabrik init` neu ausführen.
+
 ## 0.4.0 – 2026-11-27
 
 Erste öffentliche Fassung.
