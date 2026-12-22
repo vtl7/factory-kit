@@ -86,7 +86,8 @@ class GuardedRunTest(GuardCase):
         code, out = self.call("run", "--pr", "7")
         self.assertEqual(code, 0, out)
         argv = json.loads((self.box / "argv").read_text())
-        for flag in ("agents.enabled=false", "skills.include_instructions=false", "apps", "plugins"):
+        for flag in ("agents.enabled=false", "skills.include_instructions=false",
+                     "skills.bundled.enabled=false", "apps", "plugins"):
             self.assertIn(flag, argv)
         entry = self.ended()[-1]
         self.assertEqual((entry["sitzungen"], entry["punkte"], entry["auftrag"]), (1, 0, "#3"))
@@ -99,6 +100,7 @@ class GuardedRunTest(GuardCase):
         self.assertIn("Unteragent", out)
         self.assertEqual(self.pr_comments, [])
         self.assertEqual(self.ended()[-1]["sitzungen"], 2)
+        self.assertEqual(self.ended()[-1]["tokens"], {"eingabe": 1005, "cache": 0, "ausgabe": 20})
 
     def test_token_cap_stops_the_run(self):
         with mock.patch.dict(os.environ, FAKE_MODE="expensive"):
@@ -127,6 +129,15 @@ class GuardedRunTest(GuardCase):
         self.partner.write_text("name: other\npruefen: codex exec -\nkontingent: 'true'\n", encoding="utf-8")
         self.assertEqual(self.call("run", "--pr", "7")[0], 0)
         self.assertIn("agents.enabled=false", json.loads((self.box / "argv").read_text()))
+
+    def test_quoted_program_is_still_recognised(self):
+        self.assertTrue(codex_guard.applies({"name": "other", "pruefen": '"codex" exec -'}))
+        self.assertFalse(codex_guard.applies({"name": "other", "pruefen": "reviewer --codex"}))
+
+    def test_issue_budget_wins_over_job_name(self):
+        with mock.patch("sys.stdin", io.StringIO("Entwurf")):
+            self.assertEqual(self.call("design", "--issue", "3", "--auftrag", "neu")[0], 0)
+        self.assertEqual(self.ended()[-1]["auftrag"], "#3")
 
     def test_installed_skills_are_switched_off_by_name(self):
         for base, folder, name in ((self.tmp / "codex-home" / "skills", "a", "alpha"),

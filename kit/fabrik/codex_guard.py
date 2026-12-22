@@ -23,19 +23,24 @@ import fabrik_lib as lib
 # agents.enabled, nicht --disable multi_agent: Modelle mit multi_agent_version v2
 # behalten das Werkzeug zum Starten von Unteragenten sonst.
 FLAGS = ("-c agents.enabled=false -c skills.include_instructions=false "
+         "-c skills.bundled.enabled=false "
          "--disable apps --disable plugins --json")
 DEFAULT_LIMITS = {"tokens": 600_000, "punkte_pruefung": 8, "tokens_tief": 1_000_000,
                   "punkte_pruefung_tief": 18, "punkte_auftrag": 40}
 POLL_S = 1.0
 # Codex meldet das Fensterende auf wenige Sekunden schwankend.
 WINDOW_TOLERANCE_S = 600
-CODEX_CALL = re.compile(r"(\S*/)?codex(\s|$)")
 SHELL_OPERATORS = re.compile(r"[;&|`\n]|\$\(")
 
 
 def applies(partner):
-    return (str(partner.get("name") or "").casefold() == "codex"
-            or bool(CODEX_CALL.match(str(partner.get("pruefen") or ""))))
+    if str(partner.get("name") or "").casefold() == "codex":
+        return True
+    try:
+        words = shlex.split(str(partner.get("pruefen") or ""))
+    except ValueError:
+        return False
+    return bool(words) and os.path.basename(words[0]) == "codex"
 
 
 def limits(partner, stage):
@@ -188,15 +193,15 @@ def inspect(thread_id, since):
         elif _parent_of(next(_json_lines(path), {}).get("payload") or {}) == thread_id:
             children.append(path)
     if parent is None:
-        report["sitzungen"] = len(children)
-        return report
-    total, report["prozent"], spawned = _usage_of(parent)
-    if total:
-        totals = [total, *filter(None, (_usage_of(child)[0] for child in children))]
+        total, spawned = None, False
+    else:
+        total, report["prozent"], spawned = _usage_of(parent)
+    totals = list(filter(None, [total, *(_usage_of(child)[0] for child in children)]))
+    if totals:
         report["tokens"] = {name: sum(t.get(key, 0) for t in totals) for name, key in
                             (("eingabe", "input_tokens"), ("cache", "cached_input_tokens"),
                              ("ausgabe", "output_tokens"))}
-    report["sitzungen"] = 1 + max(len(children), 1 if spawned else 0)
+    report["sitzungen"] = (parent is not None) + max(len(children), 1 if spawned else 0)
     return report
 
 

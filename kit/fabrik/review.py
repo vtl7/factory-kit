@@ -591,10 +591,11 @@ def partner_quota(partner, root):
 
 
 def review_job(issue, pr, name=None):
-    if name:
-        return name
+    # The issue wins, so a new name cannot open a second budget for it.
     if issue:
         return f"#{issue}"
+    if name:
+        return name
     return f"PR {pr}" if pr else None
 
 
