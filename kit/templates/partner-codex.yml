@@ -9,3 +9,8 @@ aufwand:
 bauen: codex exec -m {modell} -c model_reasoning_effort={aufwand} --sandbox workspace-write -
 pruefen: codex exec -m {modell} -c model_reasoning_effort={aufwand} --sandbox read-only -
 kontingent: "python3 .claude/fabrik/usage.py codex-kontingent"
+# Prüfläufe starten immer ohne Skills, Unteragenten, Apps und Plugins. Obergrenzen (Vorgabe):
+# grenzen:
+#   tokens: 600000        # Ein- und Ausgabe je Prüfung
+#   punkte_pruefung: 8    # Prozentpunkte des 5-Stunden-Fensters je Prüfung
+#   punkte_auftrag: 30    # je Auftrag, bis zum Zurücksetzen

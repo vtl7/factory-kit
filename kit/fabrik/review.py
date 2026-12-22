@@ -8,6 +8,8 @@ Rules enforced here, not in the skill:
   - gate red            -> no model reviews (exit 7)
   - same head commit    -> no new review (exit 5)
   - three rounds        -> CHANGES/ESCALATE count per issue, across restarts; then stuck (exit 4)
+  - one at a time       -> partner reviews on one machine wait for each other
+  - codex bounded       -> no skills, no subagents, caps per review and per job (codex_guard.py)
 
 Commands:
   review.py run    --pr N [--issue M] [--slice K/N] [--pending TEXT]   partner review
@@ -16,6 +18,7 @@ Commands:
   review.py design [--issue M]   Design-Gegenprüfung, Text auf stdin
   review.py status --pr N [--issue M]
   review.py reset  --issue M --reason TEXT     only with a new premise from the product owner
+  review.py frei   --auftrag NAME [--tief]     free review without PR, prompt on stdin
 
 Exitcodes: 0 APPROVE, 10 CHANGES, 11 ESCALATE, 3 kein Partner, 4 festgefahren, 5 kein neuer Diff,
 6 Antwort ohne Urteil, 7 Gate rot, 12 Partner hat mitgebaut, 13 PR vor dem Partneraufruf geändert
@@ -35,6 +38,7 @@ from functools import cached_property
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import codex_guard  # noqa: E402
 import fabrik_lib as lib  # noqa: E402
 import risk  # noqa: E402
 import usage  # noqa: E402
@@ -574,23 +578,74 @@ def subagent(ctx, reason, slice_spec, pending):
     print_claude_model(ctx.stage)
 
 
-def run_partner(root, partner, role, stage, prompt, quota, issue, pr=None):
+def partner_quota(partner, root):
+    quota = lib.read_quota(partner.get("kontingent"), root)
+    if quota["fenster_5h"] or quota["woche"] or not codex_guard.applies(partner):
+        return quota
+    # Ohne eingebundenes Kit fehlt das Skript aus 'kontingent'. Die Bremse bleibt trotzdem an.
+    latest = usage.latest_codex_quota(codex_guard.sessions_dir())
+    if latest is None:
+        return quota
+    stamp, windows = latest
+    return lib.parse_quota('"rate_limits":' + json.dumps(windows) + f"\nstand: {stamp}\n")
+
+
+def review_job(issue, pr, name=None):
+    if name:
+        return name
+    if issue:
+        return f"#{issue}"
+    return f"PR {pr}" if pr else None
+
+
+def run_partner(root, partner, role, stage, prompt, quota, issue, pr=None, name=None):
     command = lib.partner_command(partner, "pruefen", stage)
     model = lib.partner_setting(partner, "modelle", stage)
     print(f"Modell: {model or 'unbekannt'}, Stufe: {stage}.")
-    usage.log(root, "lauf_start", partner["name"], role, quota, model, stage, issue, pr, "starten")
+    job = review_job(issue, pr, name)
+    guarded = codex_guard.applies(partner)
+    extra, report = {"auftrag": job}, None
+    if guarded:
+        caps = codex_guard.limits(partner)
+        codex_guard.guarded_command(command)
+        spent = usage.spent_points(root, job) if job else 0
+        if spent >= caps["punkte_auftrag"]:
+            raise lib.FabrikError(f"Auftrag {job} hat {spent:g} Punkte verbraucht, erlaubt sind "
+                                  f"{caps['punkte_auftrag']}. Keine weitere Prüfung.")
+        point_limit = caps["punkte_pruefung"]
+        if job:
+            point_limit = min(point_limit, caps["punkte_auftrag"] - spent)
+    usage.log(root, "lauf_start", partner["name"], role, quota, model, stage, issue, pr, "starten",
+              extra=extra)
     outcome = "abgebrochen"
     try:
-        result = lib.run(["sh", "-c", command], cwd=root, input_text=prompt, timeout=PARTNER_TIMEOUT_S)
-        outcome = f"Exitcode {result[0]}"
+        if guarded:
+            window = quota["fenster_5h"]
+            result, report = codex_guard.run(command, root, prompt, PARTNER_TIMEOUT_S, caps["tokens"],
+                                             point_limit, window["prozent"] if window else None)
+            extra.update({key: report[key] for key in ("tokens", "punkte", "sitzungen")})
+            outcome = (f"verworfen: {report['verworfen']}" if report["verworfen"]
+                       else f"Exitcode {result[0]}")
+        else:
+            result = lib.run(["sh", "-c", command], cwd=root, input_text=prompt, timeout=PARTNER_TIMEOUT_S)
+            outcome = f"Exitcode {result[0]}"
     except subprocess.TimeoutExpired as exc:
         outcome = "Zeitlimit erreicht"
         stdout = (exc.stdout or b"").decode(errors="replace")
         stderr = (exc.stderr or b"").decode(errors="replace")
         result = (ERROR, stdout, f"{stderr}\nZeitlimit von {exc.timeout} Sekunden erreicht.")
     finally:
-        final_quota = lib.read_quota(partner.get("kontingent"), root)
-        usage.log(root, "lauf_ende", partner["name"], role, final_quota, model, stage, issue, pr, outcome)
+        final_quota = partner_quota(partner, root)
+        usage.log(root, "lauf_ende", partner["name"], role, final_quota, model, stage, issue, pr, outcome,
+                  extra=extra)
+    if report:
+        tokens = report["tokens"] or {}
+        print(f"Verbrauch: {tokens.get('eingabe', '?')} Token Eingabe, {tokens.get('ausgabe', '?')} "
+              f"Ausgabe, {'?' if report['punkte'] is None else format(report['punkte'], 'g')} Punkte, "
+              f"{report['sitzungen']} Sitzung(en).")
+        if report["verworfen"]:
+            # Kein Ausweichen auf Claude: Ein verletzter Deckel braucht eine Entscheidung.
+            raise lib.FabrikError(f"Prüflauf verworfen: {report['verworfen']}. Das Urteil zählt nicht.")
     return (*result, final_quota)
 
 
@@ -604,7 +659,7 @@ def cmd_design(root, issue):
     if not partner or not partner.get("pruefen"):
         print_claude_model("tief")
         return NO_PARTNER
-    quota = lib.read_quota(partner.get("kontingent"), root)
+    quota = partner_quota(partner, root)
     blocked = usage.partner_blocked(root, partner, "design", quota, "tief", issue)
     if blocked:
         if blocked == NO_PARTNER:
@@ -641,7 +696,7 @@ def cmd_run(ctx, slice_spec=None, pending=None):
     if code is not None:
         print(text)
         return code
-    quota = lib.read_quota(partner.get("kontingent"), ctx.root)
+    quota = partner_quota(partner, ctx.root)
     blocked = usage.partner_blocked(ctx.root, partner, "pruefen", quota, ctx.stage, ctx.issue, ctx.pr)
     if blocked:
         if blocked == NO_PARTNER:
@@ -678,6 +733,57 @@ def cmd_run(ctx, slice_spec=None, pending=None):
     print_answer(answer)
     return record(ctx, answer, str(partner.get("name", "partner")),
                   slice_spec, ctx.stage, ctx.sheet_hash, pending_hash(pending_text(slice_spec, pending)))
+
+
+def free_state(root, name):
+    key = hashlib.sha256(f"{usage.repository_name(root)}\0{name}".encode()).hexdigest()[:20]
+    return usage.log_path().parent / "frei" / f"{key}.json"
+
+
+def cmd_free(root, name, stage):
+    partner = lib.load_partner()
+    if not partner or not partner.get("pruefen"):
+        print_claude_model(stage)
+        return NO_PARTNER
+    path = free_state(root, name)
+    state = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {"runden": 0}
+    if state["runden"] >= lib.MAX_ROUNDS:
+        print(f"FESTGEFAHREN: {lib.MAX_ROUNDS} Runden für {name} verbraucht.")
+        return STUCK
+    if lib.git(["status", "--porcelain"], cwd=root).strip():
+        print("Nicht committete Änderungen. Erst committen, damit die nächste Runde nur das Neue prüft.")
+        return ERROR
+    head = lib.git(["rev-parse", "HEAD"], cwd=root).strip()
+    if head == state.get("sha"):
+        print(f"Kein neuer Commit seit der letzten Runde ({head[:7]}). Keine neue Prüfung.")
+        return NO_NEW_DIFF
+    prompt = sys.stdin.read(MAX_DESIGN_CHARS)
+    previous = state.get("sha")
+    if previous and len(state["antwort"]) <= MAX_FINDINGS_CHARS:
+        code, _, _ = lib.run(["git", "merge-base", "--is-ancestor", previous, head], cwd=root)
+        if code == 0:
+            prompt = (f"Folgerunde. Prüfe nur die Änderung seit der letzten Runde (git diff {previous}..{head}) "
+                      "und ob die Funde unten behoben sind. Das geht jeder anderen Angabe zum Prüfumfang "
+                      f"vor.\n\nFunde der Vorrunde:\n{state['antwort']}\n\nUrsprünglicher Auftrag:\n{prompt}")
+    if len(prompt) >= MAX_DESIGN_CHARS:
+        print("Der Prompt muss kürzer als 140 000 Zeichen sein.")
+        return ERROR
+    quota = partner_quota(partner, root)
+    blocked = usage.partner_blocked(root, partner, "frei", quota, stage)
+    if blocked:
+        return blocked
+    code, out, err, final_quota = run_partner(root, partner, "frei", stage, prompt, quota, None, name=name)
+    if code:
+        blocked = review_limit(root, partner, "frei", final_quota, stage, None, None, out, err)
+        if blocked:
+            return blocked
+        print(f"Prüfung fehlgeschlagen (Exitcode {code}): {err.strip()[-500:]}")
+        return ERROR
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"runden": state["runden"] + 1, "sha": head, "antwort": out},
+                               ensure_ascii=False), encoding="utf-8")
+    print(out)
+    return 0
 
 
 def criteria_rule(ctx):
@@ -827,6 +933,8 @@ def cmd_reset(root, issue, reason):
             f"Runden zurückgesetzt. Neue Voraussetzung: {reason}")
     lib.gh(["issue", "comment", str(issue), "--body", body], cwd=root)
     lib.run(["gh", "issue", "edit", str(issue), "--remove-label", lib.LABEL_STUCK], cwd=root)
+    usage.log(root, "zuruecksetzen", "kit", "budget", lib.parse_quota(""), issue=issue,
+              extra={"auftrag": f"#{issue}"})
     print(f"Runden für Issue #{issue} zurückgesetzt.")
     return 0
 
@@ -847,6 +955,9 @@ def main(argv=None):
             p.add_argument("--file", help="Antwort aus Datei statt stdin")
     p = sub.add_parser("design")
     p.add_argument("--issue", type=int)
+    p = sub.add_parser("frei")
+    p.add_argument("--auftrag", required=True, help="Name, unter dem Runden und Verbrauch zählen")
+    p.add_argument("--tief", action="store_true")
     p = sub.add_parser("reset")
     p.add_argument("--issue", type=int, required=True)
     p.add_argument("--reason", required=True)
@@ -858,12 +969,18 @@ def main(argv=None):
     try:
         root = lib.repo_root()
         if args.cmd == "design":
-            return cmd_design(root, args.issue)
+            with usage.review_slot():
+                return cmd_design(root, args.issue)
+        if args.cmd == "frei":
+            with usage.review_slot():
+                return cmd_free(root, args.auftrag, "tief" if args.tief else "standard")
         if args.cmd == "reset":
             return cmd_reset(root, args.issue, args.reason)
-        ctx = Context(root, args.pr, args.issue)
         if args.cmd == "run":
-            return cmd_run(ctx, args.slice_spec, args.pending)
+            # Kontext erst in der Sperre lesen, sonst zählt er die Runde der Prüfung davor nicht.
+            with usage.review_slot():
+                return cmd_run(Context(root, args.pr, args.issue), args.slice_spec, args.pending)
+        ctx = Context(root, args.pr, args.issue)
         if args.cmd in ("prompt", "record"):
             with locked_stamp(ctx) as stamp:
                 if args.cmd == "prompt":

@@ -14,6 +14,8 @@ Diese Grenzen sind dokumentiert und bewusst angenommen. `review.py` übernimmt s
 - Beim Squash gelangen die `Gebaut-von`-Trailer der einzelnen Commits nicht auf den Hauptzweig. Die Bauherkunft wird am PR geprüft.
 - Das Urteil ist an den Head-Commit gebunden. Wer danach den Zielzweig des PR wechselt, greift bewusst in den geprüften Stand ein.
 - Läufe ohne Sitzungsdatei, etwa mit `--ephemeral`, und Verbrauch auf anderen Geräten werden erst nach dem nächsten Partnerlauf sichtbar. Ein Quellstand über 30 Minuten wird als veraltet protokolliert. Die Bremse wertet weiterhin den gelesenen Stand aus.
+- Codex meldet den Verbrauch erst nach jeder Modellanfrage. Eine Obergrenze je Prüfung kann um eine Anfrage überschritten werden. Punkte zählen auch andere Läufe desselben Kontos im selben Zeitraum mit.
+- Die Regel „nur über `review.py`“ ist Text. Ein direkter Aufruf von `codex exec` wird nicht technisch verhindert und nicht protokolliert.
 - Die Kontingentquelle `usage.py codex-kontingent` nimmt das jüngste Ereignis mit Kontingentangabe. Enthielte ein jüngeres Ereignis nur ein Wochenfenster, verdrängte es einen älteren 5-Stunden-Wert, und die 90-%-Bremse bliebe aus. Codex liefert heute immer beide Fenster. Bekannt und noch offen.
 - Die Suche bricht ab, sobald eine Sitzungsdatei älter ist als der beste Messwert. Eine wiederhergestellte Sitzungsdatei mit älterer mtime, aber jüngerem Messwert, wird dann übersehen. Bekannt und noch offen.
 - Der eigene YAML-Leser kennt nicht jeden Sonderfall: In `check # Beispiel: echo ok` gilt der Doppelpunkt nach dem Kommentar als Schlüsseltrenner. Ablösung durch TOML ist geplant.

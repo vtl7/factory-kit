@@ -10,6 +10,7 @@ import json
 import os
 import sys
 import time
+from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -33,8 +34,47 @@ def repository_name(root):
     return (root / out.strip()).resolve().parent.name if code == 0 else root.name
 
 
+def log_path():
+    return Path(os.environ.get("FABRIK_USAGE_LOG") or Path.home() / ".fabrik" / "usage.jsonl")
+
+
+@contextmanager
+def review_slot():
+    """One partner review at a time on this machine; the others wait."""
+    path = log_path().parent / "review.lock"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            print("Eine andere Prüfung läuft. Warte, bis sie fertig ist.", flush=True)
+            fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
+def spent_points(root, job):
+    """Points of the 5 hour window used by reviews of this job since its last reset."""
+    repo, spent = repository_name(root), 0
+    try:
+        lines = log_path().read_text(encoding="utf-8").splitlines()
+    except FileNotFoundError:
+        return 0
+    for line in lines:
+        try:
+            entry = json.loads(line)
+        except ValueError:
+            continue
+        if entry.get("repo") != repo or entry.get("auftrag") != job:
+            continue
+        if entry.get("ereignis") == "zuruecksetzen":
+            spent = 0
+        else:
+            spent += entry.get("punkte") or 0
+    return spent
+
+
 def log(root, event, manufacturer, role, quota, model=None, stage=None, issue=None, pr=None,
-        decision=None, reason=None):
+        decision=None, reason=None, extra=None):
     source = quota["quelle_stand"]
     reasons = [reason] if reason else []
     if not (quota["fenster_5h"] or quota["woche"]):
@@ -50,9 +90,10 @@ def log(root, event, manufacturer, role, quota, model=None, stage=None, issue=No
     for key in ("fenster_5h", "woche"):
         window = quota[key]
         entry[key] = {field: window[field] for field in ("prozent", "reset")} if window else None
+    entry.update(extra or {})
     try:
         entry["repo"] = repository_name(root)
-        path = Path(os.environ.get("FABRIK_USAGE_LOG") or Path.home() / ".fabrik" / "usage.jsonl")
+        path = log_path()
         path.parent.mkdir(parents=True, exist_ok=True)
         with path.open("a", encoding="utf-8") as stream:
             fcntl.flock(stream, fcntl.LOCK_EX)

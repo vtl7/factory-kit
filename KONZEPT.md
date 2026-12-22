@@ -80,6 +80,7 @@ Der Stufen-Hook (PreToolUse auf Bash) zielt auf `gh pr merge`, den Merge über d
 5. **Einkopieren statt Plugin:** Skills und Hooks liegen im Projekt-Repo, damit sie lokal, in geplanten Aufgaben und in der Cloud laden.
 6. **Nachtschicht startet je Repo einen kopflosen Lauf** im Repo-Ordner, weil eine geplante Aufgabe im Ordner läuft, in dem sie angelegt wurde. In der ersten Woche endet sie am PR.
 7. **Partner austauschbar:** ein Eintrag je Rechner mit Befehlen und Modellstufen. Codex baut vorrangig. Hat der Partner mitgebaut, prüft ein frischer Claude-Subagent. Ohne eingerichteten Partner übernimmt Claude nach den eigenen Kontingentregeln. PR und Issue erhalten `Prüfung: Claude allein`, wenn Claude prüft und mindestens einen Commit selbst gebaut hat.
+8. **Prüfläufe sind begrenzt:** Der Partner prüft ohne Skills, Unteragenten, Apps und Plugins, nacheinander, mit Obergrenzen je Prüfung und je Auftrag. Ein Lauf, der das verletzt, gibt kein Urteil ab.
 
 ## Was schwächer ist als in der eigenständigen Fabrik
 
