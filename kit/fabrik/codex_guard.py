@@ -16,6 +16,7 @@ import signal
 import subprocess
 import tempfile
 import time
+from datetime import datetime
 from pathlib import Path
 
 import fabrik_lib as lib
@@ -177,6 +178,14 @@ def _usage_of(path):
     return total, readings, spawned
 
 
+def _moment(stamp):
+    """Sort key of an event time; text order breaks when only one value has fractions."""
+    try:
+        return datetime.fromisoformat(stamp.replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return 0.0
+
+
 def inspect(thread_id, since):
     """Read tokens, quota and subagents of one run from the session files."""
     report = {"tokens": None, "prozent": [], "sitzungen": 0}
@@ -196,7 +205,7 @@ def inspect(thread_id, since):
     runs = [_usage_of(path) for path in ([parent] if parent else []) + children]
     spawned = bool(parent) and runs[0][2]
     # Subagents report quota too, possibly after the last reading of the main session.
-    readings = sorted((entry for run in runs for entry in run[1]), key=lambda entry: entry[0])
+    readings = sorted((entry for run in runs for entry in run[1]), key=lambda entry: _moment(entry[0]))
     report["prozent"] = [(percent, reset) for _, percent, reset in readings]
     totals = [run[0] for run in runs if run[0]]
     if totals:
