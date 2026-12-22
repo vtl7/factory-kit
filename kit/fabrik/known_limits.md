@@ -3,7 +3,7 @@
 Diese Grenzen sind dokumentiert und bewusst angenommen. `review.py` übernimmt sie ausschließlich aus der regulären Datei in der Merge-Base.
 
 - Skills sind Anweisungen, keine Zustandsmaschine. Harte Regeln liegen deshalb in Skripten.
-- Der Hook sieht nur Befehle. Ein Merge über ein Skript fällt erst hinterher in der CI auf.
+- Der Hook sieht nur Befehle, und nur in Claude-Code-Sitzungen, die im Projekt-Repo gestartet sind. Ein Merge über ein Skript oder aus einer anderen Sitzung fällt erst hinterher in der CI auf.
 - Projektbefehle laufen ohne GitHub-Token und ohne gespeicherte Checkout-Zugangsdaten. Der Aufräumschritt von `actions/checkout` erhält auf demselben Runner ein Gate-Token mit `contents: read`, und Schreibrechte erhalten nur Jobs, die keinen PR-Code ausführen. Das Gate-Skript kommt aus dem Basiszweig, bei der ersten Einbindung aus dem PR.
 - Ein eigener Job setzt das Risiko-Label an PR und referenzierten Issues mit dem Skript aus dem Basiszweig. Fehlt es dort, entfällt das Label. Schreibrechte auf Inhalte braucht nur die Merge-Prüfung auf dem Hauptzweig für Revert-PRs.
 - Die Workflow-Datei selbst nimmt GitHub aus dem PR. Wer sie ändert, ist T2 und braucht eine Bestätigung. Eine echte Sperre gibt es erst mit Branch-Schutz.

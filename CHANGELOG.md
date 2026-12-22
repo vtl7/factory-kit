@@ -18,6 +18,13 @@ Solange die Hauptnummer 0 ist, kann jede Nebenversion (0.x) Inkompatibles mitbri
 - Diskretion geht in den Arbeitsregeln (`AGENTS.md`) allem anderen vor, auch dem Funktionsstopp.
 - Vorgänger sind eingestellt. Entwickelt wird nur noch in diesem öffentlichen Repo.
 - `known_limits.md` ohne Verweise auf Issues eines nicht öffentlichen Repos.
+- Klarstellung im `AGENTS.md`-Block, in `pruefen` und im Konzept: `CHANGES` oder `ESCALATE` führt nie zum Merge. Merge und Ship nur aus Sitzungen, die im Projekt-Repo gestartet sind, weil der Stufen-Hook nur dort wirkt.
+
+### Behoben
+
+- `review.py` trägt kein Urteil mehr ein, wenn sich das Auftragsblatt oder, ohne Auftragsblatt, der PR-Text während der Prüfung geändert hat.
+- Ohne Auftragsblatt führt ein geänderter PR-Text in der Folgerunde zur Gesamtprüfung.
+- Passen die Funde der Vorrunde nicht vollständig in den Prompt, folgt eine Gesamtprüfung statt einer gekürzten Fundliste.
 
 ## 0.4.0 – 2026-11-27
 
