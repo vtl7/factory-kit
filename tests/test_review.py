@@ -493,6 +493,38 @@ class CompactPromptTest(ReviewCase):
                 self.assertIn(f"{source} hat sich während der Prüfung geändert", out)
                 self.assertFalse(self.pr_comments or self.issue_comments)
 
+    def test_refused_verdict_takes_back_only_new_status_labels(self):
+        stuck, waiting = lib.LABEL_STUCK, lib.LABEL_WAITING
+        escalate = '{"urteil":"ESCALATE","kriterien":[],"funde":[],"frage":"Welche?"}'
+        for answer, rounds, before, removed in ((CHANGES, 2, [], [stuck, waiting]),
+                                                (CHANGES, 2, [waiting], [stuck]),
+                                                (escalate, 0, [], [waiting])):
+            with self.subTest(answer=answer, before=before):
+                self.pr_body = "Refs #3"
+                self.labels = before
+                self.issue_comments[:] = [verdict_comment("CHANGES", str(n) * 40) for n in range(rounds)]
+                self.fake.on(["issue", "view", "3", "--json", "title,body"],
+                             {"title": "Auftrag", "body": "Ziel: x"})
+                code, prompt = self.call("prompt", "--pr", "7")
+                self.assertEqual(code, 0, prompt)
+
+                def edit_during_label(args):
+                    if "--add-label" in args:
+                        self.change_order_sheet()
+                    return 0, "", ""
+
+                self.fake.on(["issue", "edit"], edit_during_label)
+                self.fake.calls.clear()
+                with mock.patch("sys.stdin", io.StringIO(signed_answer(prompt, answer))):
+                    code, out = self.call("record", "--pr", "7", "--reviewer", "claude")
+                self.assertEqual(code, 2, out)
+                self.assertFalse(self.pr_comments)
+                self.assertEqual(len(self.issue_comments), rounds)
+                for kind in ("pr", "issue"):
+                    edits = self.fake.called(kind, "edit")
+                    taken = [a[i + 1] for a in edits for i, x in enumerate(a) if x == "--remove-label"]
+                    self.assertEqual(taken, removed)
+
     def test_changed_pr_text_without_order_sheet_needs_full_diff(self):
         self.pr_body = "Ohne Auftrag"
         self.set_partner(CHANGES)

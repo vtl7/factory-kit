@@ -309,6 +309,19 @@ class Context:
                     args += ["--add-label", label]
                 lib.gh(args, cwd=self.root)
 
+    def remove_new_labels(self, labels):
+        """Take back labels that PR and issue did not have when this context was read."""
+        issue_labels = [entry["name"] for entry in self.issue_info.get("labels", [])]
+        for kind, number, before in (("pr", self.pr, self.info["labels"]),
+                                     ("issue", self.issue, issue_labels)):
+            new = [label for label in labels if label not in before]
+            if number and new:
+                args = ["gh", kind, "edit", str(number)]
+                for label in new:
+                    args += ["--remove-label", label]
+                if lib.run(args, cwd=self.root)[0] != 0:
+                    print(f"Labels {', '.join(new)} an {kind} #{number} bitte von Hand entfernen.")
+
 
 def check_preconditions(ctx):
     """Return (exit_code, message) if no review may happen, else None."""
@@ -509,11 +522,15 @@ def record(ctx, answer, reviewer, slice_spec, stage, sheet_hash, pending_digest)
     body = "\n".join(lines).replace("<!--", "&lt;!--")
     ctx.update_review_label(reviewer)
     stuck = answer["urteil"] != "APPROVE" and rounds >= lib.MAX_ROUNDS
-    if stuck:
-        mark_stuck(ctx)
-    elif answer["urteil"] == "ESCALATE":
-        ctx.label(lib.LABEL_WAITING)
-    check_unchanged(ctx, sheet_hash)  # again: the label calls above take time
+    status = ([lib.LABEL_STUCK, lib.LABEL_WAITING] if stuck
+              else [lib.LABEL_WAITING] if answer["urteil"] == "ESCALATE" else [])
+    if status:
+        ctx.label(*status)
+    try:
+        check_unchanged(ctx, sheet_hash)  # again: the label calls above take time
+    except lib.FabrikError:
+        ctx.remove_new_labels(status)  # no verdict, so no waiting or stuck state either
+        raise
     lib.gh(["pr", "comment", str(ctx.pr), "--body", f"{marker_line}\n{body}"], cwd=ctx.root)
     if ctx.issue:
         lib.gh(["issue", "comment", str(ctx.issue), "--body",
