@@ -493,37 +493,54 @@ class CompactPromptTest(ReviewCase):
                 self.assertIn(f"{source} hat sich während der Prüfung geändert", out)
                 self.assertFalse(self.pr_comments or self.issue_comments)
 
-    def test_refused_verdict_takes_back_only_new_status_labels(self):
-        stuck, waiting = lib.LABEL_STUCK, lib.LABEL_WAITING
-        escalate = '{"urteil":"ESCALATE","kriterien":[],"funde":[],"frage":"Welche?"}'
-        for answer, rounds, before, removed in ((CHANGES, 2, [], [stuck, waiting]),
-                                                (CHANGES, 2, [waiting], [stuck]),
-                                                (escalate, 0, [], [waiting])):
-            with self.subTest(answer=answer, before=before):
-                self.pr_body = "Refs #3"
-                self.labels = before
-                self.issue_comments[:] = [verdict_comment("CHANGES", str(n) * 40) for n in range(rounds)]
+    def prepare_status_case(self, rounds):
+        self.pr_comments.clear()
+        self.issue_comments[:] = [verdict_comment("CHANGES", str(n) * 40) for n in range(rounds)]
+        code, prompt = self.call("prompt", "--pr", "7")
+        self.assertEqual(code, 0, prompt)
+        return prompt
+
+    STATUS_CASES = ((CHANGES, 2, 4, [lib.LABEL_STUCK, lib.LABEL_WAITING]),
+                    ('{"urteil":"ESCALATE","kriterien":[],"funde":[],"frage":"Welche?"}', 0, 11,
+                     [lib.LABEL_WAITING]))
+
+    def test_refused_verdict_touches_no_status_label(self):
+        for answer, rounds, _, status in self.STATUS_CASES:
+            with self.subTest(answer=answer):
                 self.fake.on(["issue", "view", "3", "--json", "title,body"],
                              {"title": "Auftrag", "body": "Ziel: x"})
-                code, prompt = self.call("prompt", "--pr", "7")
-                self.assertEqual(code, 0, prompt)
+                self.fake.on(["pr", "edit"], "")
+                prompt = self.prepare_status_case(rounds)
 
                 def edit_during_label(args):
-                    if "--add-label" in args:
-                        self.change_order_sheet()
+                    self.change_order_sheet()
                     return 0, "", ""
 
-                self.fake.on(["issue", "edit"], edit_during_label)
+                self.fake.on(["pr", "edit"], edit_during_label)
                 self.fake.calls.clear()
                 with mock.patch("sys.stdin", io.StringIO(signed_answer(prompt, answer))):
                     code, out = self.call("record", "--pr", "7", "--reviewer", "claude")
                 self.assertEqual(code, 2, out)
                 self.assertFalse(self.pr_comments)
                 self.assertEqual(len(self.issue_comments), rounds)
-                for kind in ("pr", "issue"):
-                    edits = self.fake.called(kind, "edit")
-                    taken = [a[i + 1] for a in edits for i, x in enumerate(a) if x == "--remove-label"]
-                    self.assertEqual(taken, removed)
+                edited = {x for kind in ("pr", "issue") for call in self.fake.called(kind, "edit") for x in call}
+                self.assertFalse(edited & {lib.LABEL_STUCK, lib.LABEL_WAITING})
+
+    def test_status_label_failure_keeps_verdict_and_names_missing_labels(self):
+        for kind in ("pr", "issue"):
+            for answer, rounds, expected, status in self.STATUS_CASES:
+                with self.subTest(kind=kind, answer=answer):
+                    self.fake.on([kind, "edit"], "")
+                    prompt = self.prepare_status_case(rounds)
+                    self.fake.on([kind, "edit"], lambda args: (
+                        (1, "", "Labelfehler") if lib.LABEL_WAITING in args else (0, "", "")))
+                    with mock.patch("sys.stdin", io.StringIO(signed_answer(prompt, answer))):
+                        code, out = self.call("record", "--pr", "7", "--reviewer", "claude")
+                    self.fake.on([kind, "edit"], "")
+                    self.assertEqual(code, expected, out)
+                    self.assertEqual(len(self.pr_comments), 1)
+                    self.assertEqual(len(self.issue_comments), rounds + 1)
+                    self.assertIn(", ".join(status), out)
 
     def test_changed_pr_text_without_order_sheet_needs_full_diff(self):
         self.pr_body = "Ohne Auftrag"
