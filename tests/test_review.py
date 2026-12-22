@@ -526,6 +526,26 @@ class CompactPromptTest(ReviewCase):
                 edited = {x for kind in ("pr", "issue") for call in self.fake.called(kind, "edit") for x in call}
                 self.assertFalse(edited & {lib.LABEL_STUCK, lib.LABEL_WAITING})
 
+    def test_issue_comment_failure_prints_command_that_restores_the_round(self):
+        for answer, rounds, expected, status in self.STATUS_CASES:
+            with self.subTest(answer=answer):
+                prompt = self.prepare_status_case(rounds)
+                self.fake.on(["issue", "comment"], lambda args: (1, "", "Kommentarfehler"))
+                self.fake.calls.clear()
+                with mock.patch("sys.stdin", io.StringIO(signed_answer(prompt, answer))):
+                    code, out = self.call("record", "--pr", "7", "--reviewer", "claude")
+                self.assertEqual(code, expected, out)
+                self.assertIn("Kommentarfehler", out)
+                self.assertEqual(len(self.pr_comments), 1)
+                self.assertEqual(len(self.issue_comments), rounds)
+                for kind in ("pr", "issue"):
+                    edited = {x for call in self.fake.called(kind, "edit") for x in call}
+                    self.assertLessEqual(set(status), edited)
+                self.fake.on(["issue", "comment"], lambda a: self.store(self.issue_comments, a))
+                command = shlex.split(out[out.index("gh issue comment"):])
+                self.fake(command[:command.index("--body") + 2])
+                self.assertEqual(lib.rounds_used(self.issue_comments), rounds + 1)
+
     def test_status_label_failure_keeps_verdict_and_names_missing_labels(self):
         for kind in ("pr", "issue"):
             for answer, rounds, expected, status in self.STATUS_CASES:

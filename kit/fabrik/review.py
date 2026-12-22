@@ -512,9 +512,15 @@ def record(ctx, answer, reviewer, slice_spec, stage, sheet_hash, pending_digest)
     check_unchanged(ctx, sheet_hash)  # again: the label calls above take time
     lib.gh(["pr", "comment", str(ctx.pr), "--body", f"{marker_line}\n{body}"], cwd=ctx.root)
     if ctx.issue:
-        lib.gh(["issue", "comment", str(ctx.issue), "--body",
-                f"{marker_line}\nPrüfurteil {answer['urteil']} "
-                f"zu PR #{ctx.pr} ({reviewer}, Runde {rounds})."], cwd=ctx.root)
+        command = ["gh", "issue", "comment", str(ctx.issue), "--body",
+                   f"{marker_line}\nPrüfurteil {answer['urteil']} "
+                   f"zu PR #{ctx.pr} ({reviewer}, Runde {rounds})."]
+        try:
+            lib.gh(command[1:], cwd=ctx.root)
+        except lib.FabrikError as exc:
+            # The PR already carries the verdict, so a second run would stop at exit 5.
+            print(f"Das Urteil steht am PR, der Eintrag am Issue fehlt ({exc}). Ohne ihn zählt die "
+                  f"Runde nicht. Bitte genau so nachtragen:\n{shlex.join(command)}")
     # Waiting and stuck need a published verdict, so these labels come last.
     status = ([lib.LABEL_STUCK, lib.LABEL_WAITING] if stuck
               else [lib.LABEL_WAITING] if answer["urteil"] == "ESCALATE" else [])
