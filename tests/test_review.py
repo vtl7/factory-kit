@@ -9,7 +9,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
-from helpers import lib, FakeGh, RepoCase, pr_json, verdict_comment, git, quota_json
+from helpers import lib, FakeGh, RepoCase, comment_json, pr_json, verdict_comment, git, quota_json
 import review
 
 APPROVE = json.dumps({"urteil": "APPROVE", "kriterien": [{"nr": 1, "satz": "Der Test belegt x."}],
@@ -116,7 +116,7 @@ class ReviewCase(RepoCase):
     def issue_view(self, args):
         if "title,body" in args:
             return json.dumps({"title": "Auftrag", "body": "Ziel: x"})
-        return json.dumps({"comments": [{"body": b} for b in self.issue_comments],
+        return json.dumps({"comments": [comment_json(b) for b in self.issue_comments],
                            "labels": [{"name": label} for label in self.labels]})
 
     @staticmethod
