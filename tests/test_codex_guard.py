@@ -230,6 +230,21 @@ class FreeReviewTest(GuardCase):
         self.assertFalse(self.ran())
 
 
+class SubagentQuotaTest(GuardCase):
+    def test_later_readings_of_a_subagent_count(self):
+        sessions = self.tmp / "codex-home" / "sessions" / "2026" / "01" / "01"
+        sessions.mkdir(parents=True)
+        child = {"source": {"subagent": {"thread_spawn": {"parent_thread_id": "parent"}}}}
+        for thread, meta, second, percent in (("parent", {}, 1, 10), ("child", child, 2, 14)):
+            events = [{"type": "session_meta", "payload": meta},
+                      {"timestamp": f"2026-01-01T00:00:0{second}Z", "payload": {
+                          "type": "token_count", "rate_limits": {"primary": {"used_percent": percent}}}}]
+            path = sessions / f"rollout-2026-01-01T00-00-00-{thread}.jsonl"
+            path.write_text("".join(json.dumps(e) + "\n" for e in events), encoding="utf-8")
+        report = codex_guard.inspect("parent", 0)
+        self.assertEqual(codex_guard.points(report, {"prozent": 9, "reset": None}, 0), 5)
+
+
 class PointsTest(unittest.TestCase):
     def points(self, seen, start=None, started=1000):
         return codex_guard.points({"prozent": seen}, start, started)

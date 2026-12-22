@@ -172,7 +172,8 @@ def _usage_of(path):
         window = (payload.get("rate_limits") or {}).get("primary") or {}
         if type(window.get("used_percent")) in (int, float):
             reset = window.get("resets_at")
-            readings.append((window["used_percent"], reset if type(reset) in (int, float) else None))
+            readings.append((str(event.get("timestamp") or ""), window["used_percent"],
+                             reset if type(reset) in (int, float) else None))
     return total, readings, spawned
 
 
@@ -192,11 +193,12 @@ def inspect(thread_id, since):
             parent = path
         elif _parent_of(next(_json_lines(path), {}).get("payload") or {}) == thread_id:
             children.append(path)
-    if parent is None:
-        total, spawned = None, False
-    else:
-        total, report["prozent"], spawned = _usage_of(parent)
-    totals = list(filter(None, [total, *(_usage_of(child)[0] for child in children)]))
+    runs = [_usage_of(path) for path in ([parent] if parent else []) + children]
+    spawned = bool(parent) and runs[0][2]
+    # Subagents report quota too, possibly after the last reading of the main session.
+    readings = sorted((entry for run in runs for entry in run[1]), key=lambda entry: entry[0])
+    report["prozent"] = [(percent, reset) for _, percent, reset in readings]
+    totals = [run[0] for run in runs if run[0]]
     if totals:
         report["tokens"] = {name: sum(t.get(key, 0) for t in totals) for name, key in
                             (("eingabe", "input_tokens"), ("cache", "cached_input_tokens"),
