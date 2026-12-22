@@ -15,7 +15,7 @@ Commands:
   review.py run    --pr N [--issue M] [--slice K/N] [--pending TEXT]   partner review
   review.py prompt --pr N [--issue M] [--slice K/N] [--pending TEXT]   subagent prompt
   review.py record --pr N [--issue M] --reviewer NAME [--file F]   record an answer
-  review.py design [--issue M]   Design-Gegenprüfung, Text auf stdin
+  review.py design (--issue M | --auftrag NAME)   Design-Gegenprüfung, Text auf stdin
   review.py status --pr N [--issue M]
   review.py reset  --issue M --reason TEXT     only with a new premise from the product owner
   review.py frei   --auftrag NAME [--tief]     free review without PR, prompt on stdin
@@ -598,7 +598,7 @@ def review_job(issue, pr, name=None):
     return f"PR {pr}" if pr else None
 
 
-def run_partner(root, partner, role, stage, prompt, quota, issue, pr=None, name=None):
+def run_partner(root, partner, role, stage, prompt, quota, issue, pr=None, name=None, seen=None):
     command = lib.partner_command(partner, "pruefen", stage)
     model = lib.partner_setting(partner, "modelle", stage)
     print(f"Modell: {model or 'unbekannt'}, Stufe: {stage}.")
@@ -606,7 +606,7 @@ def run_partner(root, partner, role, stage, prompt, quota, issue, pr=None, name=
     guarded = codex_guard.applies(partner)
     extra, report = {"auftrag": job}, None
     if guarded:
-        caps = codex_guard.limits(partner)
+        caps = codex_guard.limits(partner, stage)
         codex_guard.guarded_command(command)
         spent = usage.spent_points(root, job) if job else 0
         if spent >= caps["punkte_auftrag"]:
@@ -620,10 +620,12 @@ def run_partner(root, partner, role, stage, prompt, quota, issue, pr=None, name=
     outcome = "abgebrochen"
     try:
         if guarded:
-            window = quota["fenster_5h"]
             result, report = codex_guard.run(command, root, prompt, PARTNER_TIMEOUT_S, caps["tokens"],
-                                             point_limit, window["prozent"] if window else None)
-            extra.update({key: report[key] for key in ("tokens", "punkte", "sitzungen")})
+                                             point_limit, quota["fenster_5h"])
+            if seen is not None:
+                seen.update(report)
+            extra.update({key: report[key] for key in
+                          ("tokens", "punkte", "punkte_untergrenze", "sitzungen", "ueberschritten")})
             outcome = (f"verworfen: {report['verworfen']}" if report["verworfen"]
                        else f"Exitcode {result[0]}")
         else:
@@ -641,11 +643,15 @@ def run_partner(root, partner, role, stage, prompt, quota, issue, pr=None, name=
     if report:
         tokens = report["tokens"] or {}
         print(f"Verbrauch: {tokens.get('eingabe', '?')} Token Eingabe, {tokens.get('ausgabe', '?')} "
-              f"Ausgabe, {'?' if report['punkte'] is None else format(report['punkte'], 'g')} Punkte, "
+              f"Ausgabe, {'mindestens ' if report['punkte_untergrenze'] else ''}"
+              f"{'?' if report['punkte'] is None else format(report['punkte'], 'g')} Punkte, "
               f"{report['sitzungen']} Sitzung(en).")
         if report["verworfen"]:
             # Kein Ausweichen auf Claude: Ein verletzter Deckel braucht eine Entscheidung.
             raise lib.FabrikError(f"Prüflauf verworfen: {report['verworfen']}. Das Urteil zählt nicht.")
+        if report["ueberschritten"]:
+            print(f"Obergrenze überschritten: {report['ueberschritten']}. Der Lauf war schon fertig, "
+                  "sein Urteil zählt.")
     return (*result, final_quota)
 
 
@@ -654,11 +660,13 @@ def review_limit(root, partner, role, quota, stage, issue, pr, out, err):
     return usage.partner_blocked(root, partner, role, quota, stage, issue, pr, hit_limit=hit_limit)
 
 
-def cmd_design(root, issue):
+def cmd_design(root, issue, name=None):
     partner = lib.load_partner()
     if not partner or not partner.get("pruefen"):
         print_claude_model("tief")
         return NO_PARTNER
+    if codex_guard.applies(partner) and not (issue or name):
+        raise lib.FabrikError("design ohne --issue braucht --auftrag NAME, sonst gilt keine Grenze je Auftrag.")
     quota = partner_quota(partner, root)
     blocked = usage.partner_blocked(root, partner, "design", quota, "tief", issue)
     if blocked:
@@ -669,7 +677,7 @@ def cmd_design(root, issue):
     if len(prompt) >= MAX_DESIGN_CHARS:
         print("Der Prompt für die Design-Gegenprüfung muss kürzer als 140 000 Zeichen sein.")
         return ERROR
-    code, out, err, final_quota = run_partner(root, partner, "design", "tief", prompt, quota, issue)
+    code, out, err, final_quota = run_partner(root, partner, "design", "tief", prompt, quota, issue, name=name)
     if code:
         blocked = review_limit(root, partner, "design", final_quota, "tief", issue, None, out, err)
         if blocked:
@@ -772,16 +780,29 @@ def cmd_free(root, name, stage):
     blocked = usage.partner_blocked(root, partner, "frei", quota, stage)
     if blocked:
         return blocked
-    code, out, err, final_quota = run_partner(root, partner, "frei", stage, prompt, quota, None, name=name)
+    def save(update):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({**state, "runden": state["runden"] + 1, **update}, ensure_ascii=False),
+                        encoding="utf-8")
+
+    seen = {}
+    try:
+        code, out, err, final_quota = run_partner(root, partner, "frei", stage, prompt, quota, None,
+                                                  name=name, seen=seen)
+    except lib.FabrikError:
+        # A discarded run used quota: it is a round, but the next one still checks from the old commit.
+        if seen.get("tokens") or seen.get("verworfen"):
+            save({})
+        raise
     if code:
+        if seen.get("tokens"):
+            save({})
         blocked = review_limit(root, partner, "frei", final_quota, stage, None, None, out, err)
         if blocked:
             return blocked
         print(f"Prüfung fehlgeschlagen (Exitcode {code}): {err.strip()[-500:]}")
         return ERROR
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({"runden": state["runden"] + 1, "sha": head, "antwort": out},
-                               ensure_ascii=False), encoding="utf-8")
+    save({"sha": head, "antwort": out})
     print(out)
     return 0
 
@@ -955,6 +976,7 @@ def main(argv=None):
             p.add_argument("--file", help="Antwort aus Datei statt stdin")
     p = sub.add_parser("design")
     p.add_argument("--issue", type=int)
+    p.add_argument("--auftrag", help="Name für die Grenze je Auftrag, wenn es kein Issue gibt")
     p = sub.add_parser("frei")
     p.add_argument("--auftrag", required=True, help="Name, unter dem Runden und Verbrauch zählen")
     p.add_argument("--tief", action="store_true")
@@ -970,7 +992,7 @@ def main(argv=None):
         root = lib.repo_root()
         if args.cmd == "design":
             with usage.review_slot():
-                return cmd_design(root, args.issue)
+                return cmd_design(root, args.issue, args.auftrag)
         if args.cmd == "frei":
             with usage.review_slot():
                 return cmd_free(root, args.auftrag, "tief" if args.tief else "standard")

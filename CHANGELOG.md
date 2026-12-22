@@ -11,7 +11,8 @@ Solange die Hauptnummer 0 ist, kann jede Nebenversion (0.x) Inkompatibles mitbri
 ### Prüfläufe begrenzt
 
 - Prüfläufe mit Codex starten ohne Skills, Unteragenten, Apps und Plugins. Startet doch ein Unteragent oder fehlt die Sitzungsdatei, wird das Urteil verworfen.
-- Obergrenzen je Prüfung (600.000 Token, 8 Punkte des 5-Stunden-Fensters) und je Auftrag (30 Punkte), änderbar unter `grenzen` in der Partnerdatei.
+- Obergrenzen je Prüfung (600.000 Token und 8 Punkte des 5-Stunden-Fensters, Stufe tief 1.000.000 und 18) und je Auftrag (40 Punkte), änderbar unter `grenzen` in der Partnerdatei. Sie brechen einen laufenden Lauf ab; ein bereits fertiger zählt mit Warnung.
+- `review.py design` braucht ohne `--issue` die Angabe `--auftrag`.
 - Partnerprüfungen eines Rechners laufen nacheinander.
 - Jeder Lauf steht mit Token, Punkten und Sitzungszahl im Nutzungsprotokoll.
 - `review.py frei` prüft ohne PR, mit drei Runden je Name; Folgerunden sehen nur die neuen Commits.

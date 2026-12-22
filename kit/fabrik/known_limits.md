@@ -18,7 +18,10 @@ Diese Grenzen sind dokumentiert und bewusst angenommen. `review.py` übernimmt s
 - Das ausführende Konto braucht Schreibrecht. Darf es nur kommentieren und Labels setzen, zählt sein Urteil nicht, die Statuslabels werden aber gesetzt.
 - Prüfurteile, zurückgesetzte Runden und Eskalationen zählen nur von Konten mit Schreibrecht im Repo, nie von `github-actions`. Arbeiten Bau, Prüfung und Product Owner mit demselben Konto, trennt das die Rollen nicht: Es schützt vor Fremden, nicht vor einem Agenten, der ein Urteil absichtlich fälscht. Dafür bräuchte es ein eigenes Konto oder eine GitHub App.
 - Läufe ohne Sitzungsdatei, etwa mit `--ephemeral`, und Verbrauch auf anderen Geräten werden erst nach dem nächsten Partnerlauf sichtbar. Ein Quellstand über 30 Minuten wird als veraltet protokolliert. Die Bremse wertet weiterhin den gelesenen Stand aus.
-- Codex meldet den Verbrauch erst nach jeder Modellanfrage. Eine Obergrenze je Prüfung kann um eine Anfrage überschritten werden. Punkte zählen auch andere Läufe desselben Kontos im selben Zeitraum mit.
+- Codex meldet den Verbrauch erst nach jeder Modellanfrage. Eine Obergrenze je Prüfung kann um eine Anfrage überschritten werden; ein dann schon fertiger Lauf zählt. Punkte zählen auch andere Läufe desselben Kontos im selben Zeitraum mit.
+- Sperre, Rundenstand und Punktebudget liegen beim Nutzungsprotokoll. Wer `FABRIK_USAGE_LOG` umlegt oder den Ordner nicht beschreibbar macht, hebelt sie aus.
+- Budgets, die nur an einem Namen hängen (`--auftrag`), lassen sich nicht zurücksetzen; ein neuer Name beginnt bei null.
+- Ruft ein eigenes Skript als Partnerbefehl Codex auf und heißt der Partner anders, wird der Lauf nicht begrenzt.
 - Die Regel „nur über `review.py`“ ist Text. Ein direkter Aufruf von `codex exec` wird nicht technisch verhindert und nicht protokolliert.
 - Die Kontingentquelle `usage.py codex-kontingent` nimmt das jüngste Ereignis mit Kontingentangabe. Enthielte ein jüngeres Ereignis nur ein Wochenfenster, verdrängte es einen älteren 5-Stunden-Wert, und die 90-%-Bremse bliebe aus. Codex liefert heute immer beide Fenster. Bekannt und noch offen.
 - Die Suche bricht ab, sobald eine Sitzungsdatei älter ist als der beste Messwert. Eine wiederhergestellte Sitzungsdatei mit älterer mtime, aber jüngerem Messwert, wird dann übersehen. Bekannt und noch offen.

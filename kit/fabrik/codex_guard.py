@@ -10,6 +10,8 @@ deshalb um eine Anfrage überschritten werden.
 
 import json
 import os
+import re
+import shlex
 import signal
 import subprocess
 import tempfile
@@ -22,19 +24,26 @@ import fabrik_lib as lib
 # behalten das Werkzeug zum Starten von Unteragenten sonst.
 FLAGS = ("-c agents.enabled=false -c skills.include_instructions=false "
          "--disable apps --disable plugins --json")
-DEFAULT_LIMITS = {"tokens": 600_000, "punkte_pruefung": 8, "punkte_auftrag": 30}
+DEFAULT_LIMITS = {"tokens": 600_000, "punkte_pruefung": 8, "tokens_tief": 1_000_000,
+                  "punkte_pruefung_tief": 18, "punkte_auftrag": 40}
 POLL_S = 1.0
+# Codex meldet das Fensterende auf wenige Sekunden schwankend.
+WINDOW_TOLERANCE_S = 600
+CODEX_CALL = re.compile(r"(\S*/)?codex(\s|$)")
+SHELL_OPERATORS = re.compile(r"[;&|`\n]|\$\(")
 
 
 def applies(partner):
-    return str(partner.get("name") or "").casefold() == "codex"
+    return (str(partner.get("name") or "").casefold() == "codex"
+            or bool(CODEX_CALL.match(str(partner.get("pruefen") or ""))))
 
 
-def limits(partner):
+def limits(partner, stage):
+    """Caps for one review at this stage and for its job."""
     values = dict(DEFAULT_LIMITS)
     configured = partner.get("grenzen")
     if configured is None:
-        return values
+        configured = {}
     if not isinstance(configured, dict):
         raise lib.FabrikError("Partnerdatei: 'grenzen' muss eine Zuordnung sein.")
     for key, raw in configured.items():
@@ -45,10 +54,58 @@ def limits(partner):
         if key not in values or number <= 0:
             raise lib.FabrikError(f"Partnerdatei: ungültige Grenze '{key}: {raw}'.")
         values[key] = number
-    return values
+    suffix = "_tief" if stage == "tief" else ""
+    return {"tokens": values["tokens" + suffix], "punkte_pruefung": values["punkte_pruefung" + suffix],
+            "punkte_auftrag": values["punkte_auftrag"]}
 
 
-def guarded_command(command):
+def _reenables(command):
+    """Whether the command could switch subagents, skills or features back on."""
+    try:
+        words = shlex.split(command)
+    except ValueError:
+        return True
+    for index, word in enumerate(words):
+        if word == "--enable" or word.startswith("--enable="):
+            return True
+        if word in ("-c", "--config"):
+            value = words[index + 1] if index + 1 < len(words) else ""
+        elif word.startswith("--config="):
+            value = word[len("--config="):]
+        elif word.startswith("-c"):
+            value = word[2:].lstrip("=")
+        else:
+            continue
+        key = value.split("=")[0].split(".")[0].strip(" \"'")
+        if key in ("agents", "features", "skills"):
+            return True
+    return False
+
+
+def skill_names(root):
+    """Names of all skills Codex could load for a run in root."""
+    bases = [sessions_dir().parent / "skills", Path.home() / ".agents" / "skills", Path("/etc/codex/skills")]
+    for directory in (Path(root).resolve(), *Path(root).resolve().parents):
+        bases += [directory / ".agents" / "skills", directory / ".codex" / "skills"]
+    names = set()
+    for base in bases:
+        for current, subdirs, files in os.walk(base, followlinks=True):
+            if len(Path(current).relative_to(base).parts) >= 4:
+                subdirs[:] = []
+            if "SKILL.md" not in files:
+                continue
+            names.add(Path(current).name)
+            try:
+                text = (Path(current) / "SKILL.md").read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                continue
+            match = re.match(r"---\n(?:(?!---).*\n)*?name:[ \t]*(.+)", text)
+            if match:
+                names.add(match[1].strip().strip("\"'"))
+    return sorted(names)
+
+
+def guarded_command(command, root=None):
     head = "codex exec "
     if not command.startswith(head):
         raise lib.FabrikError("Der Prüfbefehl für Codex muss mit 'codex exec' beginnen, "
@@ -56,7 +113,16 @@ def guarded_command(command):
     if "--ephemeral" in command:
         raise lib.FabrikError("Prüfläufe dürfen nicht mit --ephemeral starten: "
                               "Ohne Sitzungsdatei ist der Verbrauch nicht messbar.")
-    return f"exec {head}{FLAGS} {command[len(head):]}"
+    if SHELL_OPERATORS.search(command) or _reenables(command):
+        raise lib.FabrikError("Der Prüfbefehl für Codex darf weder Befehle verketten noch Unteragenten, "
+                              "Skills oder Features einschalten ('--enable', '-c agents…').")
+    flags = FLAGS
+    names = skill_names(root) if root is not None else []
+    if names:
+        # include_instructions hält einen ausdrücklich genannten Skill nicht auf, das Abschalten schon.
+        entries = ",".join("{name=%s,enabled=false}" % json.dumps(name, ensure_ascii=False) for name in names)
+        flags = f"{flags} -c {shlex.quote('skills.config=[' + entries + ']')}"
+    return f"exec {head}{flags} {command[len(head):]}"
 
 
 def sessions_dir():
@@ -87,51 +153,80 @@ def _parent_of(meta):
     return meta.get("parent_thread_id")
 
 
+def _usage_of(path):
+    """Last token total, quota readings and spawn calls of one session file."""
+    total, readings, spawned = None, [], False
+    for event in _json_lines(path):
+        payload = event.get("payload") or {}
+        if payload.get("type") in ("function_call", "custom_tool_call"):
+            call = f"{payload.get('name')} {payload.get('arguments') or payload.get('input') or ''}"
+            spawned = spawned or "spawn_agent" in call
+        if payload.get("type") != "token_count":
+            continue
+        total = (payload.get("info") or {}).get("total_token_usage") or total
+        window = (payload.get("rate_limits") or {}).get("primary") or {}
+        if type(window.get("used_percent")) in (int, float):
+            reset = window.get("resets_at")
+            readings.append((window["used_percent"], reset if type(reset) in (int, float) else None))
+    return total, readings, spawned
+
+
 def inspect(thread_id, since):
     """Read tokens, quota and subagents of one run from the session files."""
     report = {"tokens": None, "prozent": [], "sitzungen": 0}
     if not thread_id:
         return report
-    spawned, children = False, 0
+    parent, children = None, []
     for path in sessions_dir().glob("*/*/*/*.jsonl"):
         try:
             if path.stat().st_mtime < since - 5:
                 continue
         except OSError:
             continue
-        if not path.name.endswith(f"-{thread_id}.jsonl"):
-            first = next(_json_lines(path), {})
-            if _parent_of(first.get("payload") or {}) == thread_id:
-                children += 1
-            continue
-        report["sitzungen"] = 1
-        for event in _json_lines(path):
-            payload = event.get("payload") or {}
-            if payload.get("type") in ("function_call", "custom_tool_call"):
-                call = f"{payload.get('name')} {payload.get('arguments') or payload.get('input') or ''}"
-                spawned = spawned or "spawn_agent" in call
-            if payload.get("type") != "token_count":
-                continue
-            total = (payload.get("info") or {}).get("total_token_usage")
-            if total:
-                report["tokens"] = {"eingabe": total.get("input_tokens", 0),
-                                    "cache": total.get("cached_input_tokens", 0),
-                                    "ausgabe": total.get("output_tokens", 0)}
-            window = (payload.get("rate_limits") or {}).get("primary") or {}
-            if type(window.get("used_percent")) in (int, float):
-                report["prozent"].append(window["used_percent"])
-    if report["sitzungen"]:
-        report["sitzungen"] += max(children, 1 if spawned else 0)
+        if path.name.endswith(f"-{thread_id}.jsonl"):
+            parent = path
+        elif _parent_of(next(_json_lines(path), {}).get("payload") or {}) == thread_id:
+            children.append(path)
+    if parent is None:
+        report["sitzungen"] = len(children)
+        return report
+    total, report["prozent"], spawned = _usage_of(parent)
+    if total:
+        totals = [total, *filter(None, (_usage_of(child)[0] for child in children))]
+        report["tokens"] = {name: sum(t.get(key, 0) for t in totals) for name, key in
+                            (("eingabe", "input_tokens"), ("cache", "cached_input_tokens"),
+                             ("ausgabe", "output_tokens"))}
+    report["sitzungen"] = 1 + max(len(children), 1 if spawned else 0)
     return report
 
 
-def points(report, start):
-    """Share of the 5 hour window used by this run; start is the value before it."""
+def _usable(start, started):
+    """A value read before the run counts only if its window was still open then."""
+    return bool(start) and not (start.get("reset") and start["reset"] <= started)
+
+
+def points(report, start, started):
+    """Share of the 5 hour window used by this run, added up across window changes.
+
+    start is the window read before the run. Without it the first request is not counted,
+    so the result is a lower bound.
+    """
     seen = report["prozent"]
     if not seen:
         return None
-    first = start if start is not None and start <= seen[-1] else seen[0]
-    return max(0, seen[-1] - first)
+    if _usable(start, started):
+        base, reset = start["prozent"], start.get("reset")
+    else:
+        base, reset = seen[0]
+    used, last = 0, base
+    for index, (percent, resets_at) in enumerate(seen):
+        if reset and resets_at and abs(resets_at - reset) > WINDOW_TOLERANCE_S:
+            used, base, last = used + last - base, 0, 0
+        elif index == 0:
+            base = last = min(base, percent)
+        reset = resets_at or reset
+        last = max(last, percent)
+    return used + last - base
 
 
 def _events(out):
@@ -155,15 +250,19 @@ def _events(out):
     return thread_id, answer, errors
 
 
-def _breach(report, start, token_limit, point_limit):
-    if report["sitzungen"] > 1:
-        return "Unteragent gestartet"
-    tokens, used = report["tokens"], points(report, start)
+def _over_limit(report, start, started, token_limit, point_limit):
+    tokens, used = report["tokens"], points(report, start, started)
     if tokens and tokens["eingabe"] + tokens["ausgabe"] > token_limit:
         return f"mehr als {token_limit} Token"
     if used is not None and used > point_limit:
         return f"mehr als {point_limit} Punkte im 5-Stunden-Fenster"
     return None
+
+
+def _breach(report, start, started, token_limit, point_limit):
+    if report["sitzungen"] > 1:
+        return "Unteragent gestartet"
+    return _over_limit(report, start, started, token_limit, point_limit)
 
 
 def _kill(process):
@@ -174,10 +273,11 @@ def _kill(process):
     process.wait()
 
 
-def run(command, root, prompt, timeout, token_limit, point_limit, start_percent=None):
+def run(command, root, prompt, timeout, token_limit, point_limit, start=None):
     """Run one guarded review. Returns ((code, answer, stderr), report).
 
     report["verworfen"] names why the answer must not count, or is None.
+    report["ueberschritten"] names a cap that a finished run exceeded, or is None.
     """
     started = time.time()
     with tempfile.TemporaryDirectory(prefix="fabrik-pruefung-") as tmp:
@@ -185,13 +285,15 @@ def run(command, root, prompt, timeout, token_limit, point_limit, start_percent=
         paths["in"].write_text(prompt, encoding="utf-8")
         reason = None
         with paths["in"].open("rb") as stdin, paths["out"].open("wb") as out, paths["err"].open("wb") as err:
-            process = subprocess.Popen(["sh", "-c", guarded_command(command)], cwd=root,
+            process = subprocess.Popen(["sh", "-c", guarded_command(command, root)], cwd=root,
                                        stdin=stdin, stdout=out, stderr=err, start_new_session=True)
             try:
                 while process.poll() is None:
                     time.sleep(POLL_S)
+                    if process.poll() is not None:
+                        break  # finished while we slept: the final check decides
                     thread_id = _events(paths["out"].read_text(encoding="utf-8", errors="replace"))[0]
-                    reason = _breach(inspect(thread_id, started), start_percent, token_limit, point_limit)
+                    reason = _breach(inspect(thread_id, started), start, started, token_limit, point_limit)
                     if not reason and time.time() - started > timeout:
                         reason = f"Zeitlimit von {timeout} Sekunden"
                     if reason:
@@ -202,7 +304,9 @@ def run(command, root, prompt, timeout, token_limit, point_limit, start_percent=
         thread_id, answer, errors = _events(paths["out"].read_text(encoding="utf-8", errors="replace"))
         stderr = paths["err"].read_text(encoding="utf-8", errors="replace")
     report = inspect(thread_id, started)
-    report["punkte"] = points(report, start_percent)
+    report["punkte"] = points(report, start, started)
+    report["punkte_untergrenze"] = report["punkte"] is not None and not _usable(start, started)
+    report["ueberschritten"] = None
     code = process.returncode
     if not reason and code == 0:
         # A finished run keeps its answer even if it ended above a limit: the quota is spent.
@@ -210,5 +314,7 @@ def run(command, root, prompt, timeout, token_limit, point_limit, start_percent=
             reason = "keine Sitzungsdatei mit Verbrauch, Unteragenten nicht ausschließbar"
         elif report["sitzungen"] > 1:
             reason = "Unteragent gestartet"
+        else:
+            report["ueberschritten"] = _over_limit(report, start, started, token_limit, point_limit)
     report["verworfen"] = reason
     return (code, answer, "\n".join([stderr, *errors])), report

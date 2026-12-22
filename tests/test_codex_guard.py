@@ -38,12 +38,14 @@ def rollout(thread, meta, tokens, percent):
 
 
 print(json.dumps({"type": "thread.started", "thread_id": "parent"}), flush=True)
-if mode != "no-session":
+if mode not in ("no-session", "late"):
     rollout("parent", {"source": "exec"}, 700_000 if mode == "expensive" else 1000, 3)
 if mode == "subagent":
     rollout("child", {"source": {"subagent": {"thread_spawn": {"parent_thread_id": "parent"}}}}, 5, 3)
 if mode in ("expensive", "subagent"):
     time.sleep(30)
+if mode == "late":
+    rollout("parent", {"source": "exec"}, 700_000, 3)
 print(json.dumps({"type": "item.completed", "item": {"type": "agent_message",
                                                     "text": os.environ["FAKE_ANSWER"]}}))
 '''
@@ -59,7 +61,8 @@ class GuardCase(ReviewCase):
         fake.chmod(0o755)
         patcher = mock.patch.dict(os.environ, {
             "PATH": f"{self.box / 'bin'}{os.pathsep}{os.environ['PATH']}", "FAKE_BOX": str(self.box),
-            "CODEX_HOME": str(self.tmp / "codex-home"), "FAKE_ANSWER": APPROVE})
+            "CODEX_HOME": str(self.tmp / "codex-home"), "FAKE_ANSWER": APPROVE,
+            "HOME": str(self.tmp / "home")})
         patcher.start()
         self.addCleanup(patcher.stop)
         fast = mock.patch.object(codex_guard, "POLL_S", 0.05)
@@ -111,15 +114,55 @@ class GuardedRunTest(GuardCase):
         self.assertEqual(self.pr_comments, [])
 
     def test_commands_that_cannot_be_guarded_are_refused(self):
-        for command in ("codex review -", "codex exec --ephemeral -"):
+        for command in ("codex review -", "codex exec --ephemeral -", "codex exec --enable multi_agent -",
+                        "codex exec -c agents.enabled=true -", "codex exec -cagents.enabled=true -",
+                        "codex exec --config=features.multi_agent=true -",
+                        "codex exec -c 'skills.include_instructions=true' -", "codex exec - ; codex exec -"):
             with self.subTest(command=command):
                 self.codex_partner(command)
                 self.assertEqual(self.call("run", "--pr", "7")[0], 2)
                 self.assertFalse(self.ran())
 
+    def test_guard_applies_to_codex_under_another_partner_name(self):
+        self.partner.write_text("name: other\npruefen: codex exec -\nkontingent: 'true'\n", encoding="utf-8")
+        self.assertEqual(self.call("run", "--pr", "7")[0], 0)
+        self.assertIn("agents.enabled=false", json.loads((self.box / "argv").read_text()))
+
+    def test_installed_skills_are_switched_off_by_name(self):
+        for base, folder, name in ((self.tmp / "codex-home" / "skills", "a", "alpha"),
+                                   (self.tmp / "home" / ".agents" / "skills", "beta", "beta")):
+            (base / folder).mkdir(parents=True)
+            (base / folder / "SKILL.md").write_text(f"---\nname: {name}\n---\n", encoding="utf-8")
+        self.assertEqual(self.call("run", "--pr", "7")[0], 0)
+        config = [a for a in json.loads((self.box / "argv").read_text()) if a.startswith("skills.config=")]
+        for name in ("alpha", "beta"):
+            self.assertIn('{name="%s",enabled=false}' % name, config[0])
+
+    def test_finished_run_above_a_cap_keeps_its_verdict_and_warns(self):
+        with mock.patch.dict(os.environ, FAKE_MODE="late"), mock.patch.object(codex_guard, "POLL_S", 0.5):
+            code, out = self.call("run", "--pr", "7")
+        self.assertEqual(code, 0, out)
+        self.assertIn("Obergrenze überschritten", out)
+        self.assertIn("600000", self.ended()[-1]["ueberschritten"])
+
+    def test_deep_stage_has_higher_caps(self):
+        partner = {"name": "codex", "grenzen": {"punkte_auftrag": "50"}}
+        self.assertEqual(codex_guard.limits(partner, "standard"),
+                         {"tokens": 600_000, "punkte_pruefung": 8, "punkte_auftrag": 50})
+        self.assertEqual(codex_guard.limits(partner, "tief"),
+                         {"tokens": 1_000_000, "punkte_pruefung": 18, "punkte_auftrag": 50})
+
+    def test_design_needs_issue_or_job_name(self):
+        with mock.patch("sys.stdin", io.StringIO("Entwurf")):
+            self.assertEqual(self.call("design")[0], 2)
+        self.assertFalse(self.ran())
+        with mock.patch("sys.stdin", io.StringIO("Entwurf")):
+            self.assertEqual(self.call("design", "--auftrag", "idee")[0], 0)
+        self.assertEqual(self.ended()[-1]["auftrag"], "idee")
+
     def test_job_budget_blocks_until_reset(self):
         usage.log(self.repo, "lauf_ende", "codex", "pruefen", usage.lib.parse_quota(""),
-                  extra={"auftrag": "#3", "punkte": 30})
+                  extra={"auftrag": "#3", "punkte": 40})
         code, out = self.call("run", "--pr", "7")
         self.assertEqual(code, 2, out)
         self.assertFalse(self.ran())
@@ -162,10 +205,37 @@ class FreeReviewTest(GuardCase):
         self.next_commit(4)
         self.assertEqual(self.free()[0], 4)
 
+    def test_discarded_runs_count_as_rounds(self):
+        for _ in range(3):
+            with mock.patch.dict(os.environ, FAKE_MODE="subagent"):
+                self.assertEqual(self.free()[0], 2)
+        (self.box / "argv").unlink()
+        self.assertEqual(self.free()[0], 4)
+        self.assertFalse(self.ran())
+
     def test_uncommitted_changes_are_refused(self):
         self.write("src/a.py", "x = 9\n")
         self.assertEqual(self.free()[0], 2)
         self.assertFalse(self.ran())
+
+
+class PointsTest(unittest.TestCase):
+    def points(self, seen, start=None, started=1000):
+        return codex_guard.points({"prozent": seen}, start, started)
+
+    def test_counts_from_the_value_before_the_run(self):
+        self.assertEqual(self.points([(12, 9000), (15, 9003)], {"prozent": 10, "reset": 9000}), 5)
+
+    def test_adds_up_across_a_window_change(self):
+        self.assertEqual(self.points([(95, 9000), (98, 9000), (4, 27000)], {"prozent": 94, "reset": 9000}), 8)
+
+    def test_window_that_changed_before_the_first_request(self):
+        self.assertEqual(self.points([(4, 27000)], {"prozent": 94, "reset": 9000}), 4)
+
+    def test_without_usable_start_counts_from_the_first_reading(self):
+        self.assertEqual(self.points([(40, 27000), (42, 27000)], {"prozent": 94, "reset": 500}), 2)
+        self.assertEqual(self.points([(40, None), (42, None)]), 2)
+        self.assertIsNone(self.points([]))
 
 
 if __name__ == "__main__":
