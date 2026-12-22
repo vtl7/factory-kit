@@ -36,7 +36,7 @@ Ergänze bei Zwischenprüfungen sowohl für `run` als auch für `prompt` die Arg
 
 15. Jedes `CHANGES` oder `ESCALATE` ist eine Runde. Sie zählen am Issue, auch über neue PRs und Neustarts.
 16. Exitcode 4 heißt Festgefahren. Das Skript setzt `Festgefahren` und `Wartet auf dich`.
-17. Dann schreibe ins Issue eine Diagnose in höchstens 30 Zeilen und genau eine fachliche Frage: Auftrag ändern oder PR verwerfen. Den Stand trotzdem zu mergen ist keine Antwortmöglichkeit.
+17. Dann schreibe ins Issue eine Diagnose in höchstens 30 Zeilen und genau eine fachliche Frage.
 18. Exitcode 5: kein neuer Diff. Nicht noch einmal prüfen lassen, erst etwas ändern. Direkt nach einem Push kann GitHub den neuen Stand noch nicht kennen: eine Minute warten, einmal erneut aufrufen.
 19. Runden zurücksetzen nur mit neuer Voraussetzung vom Product Owner:
     `python3 .claude/fabrik/review.py reset --issue N --reason "<was neu ist>"`.

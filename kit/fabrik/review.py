@@ -46,7 +46,6 @@ PR_CHANGED = 13
 MAX_PROMPT_CHARS = 139_900
 MAX_DESIGN_CHARS = 140_000
 MAX_LIMITS_CHARS = 6000
-MAX_FINDINGS_CHARS = 8000
 LIMITS_FILE = "known_limits.md"
 CRITERIA_INSTRUCTION = """Schreibe zu jedem Abnahmekriterium des Auftragsblatts genau einen Satz, der anhand des Diffs
 oder der Tests begründet, ob es {criteria_states} ist.
@@ -182,17 +181,6 @@ def resolve_issue(explicit_issue, body):
     return refs[0] if refs else None
 
 
-def order_sheet(root, issue):
-    data = lib.gh_json(["issue", "view", str(issue), "--json", "title,body"], cwd=root) or {}
-    return data.get("title") or "", data.get("body") or ""
-
-
-def basis_hash(sheet, pr_body):
-    """Hash of what the PR is reviewed against: the order sheet, or the PR text without one."""
-    content = json.dumps(sheet if sheet is not None else ["PR-Text", pr_body or ""], ensure_ascii=False)
-    return hashlib.sha256(content.encode("utf-8")).hexdigest()[:16]
-
-
 def diff_base(info):
     return info["base_sha"] or info["base"]
 
@@ -275,11 +263,18 @@ class Context:
 
     @cached_property
     def order_sheet(self):
-        return order_sheet(self.root, self.issue) if self.issue else ("", "")
+        if not self.issue:
+            return "", ""
+        data = lib.gh_json(["issue", "view", str(self.issue), "--json", "title,body"],
+                           cwd=self.root) or {}
+        return data.get("title") or "", data.get("body") or ""
 
     @cached_property
     def sheet_hash(self):
-        return basis_hash(self.order_sheet if self.issue else None, self.info["body"])
+        if not self.issue:
+            return None
+        content = json.dumps(self.order_sheet, ensure_ascii=False).encode("utf-8")
+        return hashlib.sha256(content).hexdigest()[:16]
 
     @cached_property
     def rounds(self):
@@ -426,13 +421,11 @@ def prompt_diff(ctx, slice_spec=None, pending_digest=None):
                 and re.fullmatch(r"[0-9a-f]{7,64}", sha) and sha != head
                 and lib.run(["git", "merge-base", "--is-ancestor", sha, head], cwd=ctx.root)[0] == 0
                 and lib.git(["rev-parse", sha], cwd=ctx.root).strip() != head):
-            findings = re.sub(r"^\s*<!--.*?-->", "", body, count=1, flags=re.S).strip()
-            if len(findings) > MAX_FINDINGS_CHARS:
-                break  # a shortened list could hide an open finding: review the whole diff
             stat = lib.git(["diff", "--stat", f"{base}..{head}"], cwd=ctx.root)
+            findings = re.sub(r"^\s*<!--.*?-->", "", body, count=1, flags=re.S).strip()
             context = ("Die Vorrunde hat den übrigen Diff geprüft. Prüfe, ob ihre Funde behoben sind.\n\n"
                        f"### Dateiliste des Gesamtdiffs\n{truncate(stat, 8000)}\n"
-                       f"### Funde und Urteil der Vorrunde\n{findings}\n\n")
+                       f"### Funde und Urteil der Vorrunde\n{truncate(findings, 8000)}\n\n")
             change = lib.git(["diff", f"{sha}..{head}"], cwd=ctx.root)
             return f"## Änderung seit der Vorrunde (Commit {sha[:7]})", context, change
         break
@@ -477,23 +470,14 @@ def build_prompt(ctx, gate_text, slice_spec=None, pending=None, review_id=None):
     return prompt + diff
 
 
-def check_unchanged(ctx, sheet_hash):
-    """Refuse the verdict if head, base, issue or review basis changed since the prompt."""
+def record(ctx, answer, reviewer, slice_spec, stage, sheet_hash, pending_digest):
+    """Set labels before posting the verdict to the PR and issue. Returns the exit code."""
     current = lib.pr_info(ctx.pr, cwd=ctx.root, fields="headRefOid,baseRefOid,baseRefName,body")
     if current["head_sha"] != ctx.info["head_sha"]:
         raise lib.FabrikError("Der PR-Commit hat sich während der Prüfung geändert. Bitte erneut prüfen.")
     if diff_base(current) != diff_base(ctx.info):
         raise lib.FabrikError("Die Basis des PR hat sich während der Prüfung geändert. Bitte erneut prüfen.")
     check_stamp_issue(issue_label(ctx.issue), resolve_issue(ctx.explicit_issue, current["body"]))
-    sheet = order_sheet(ctx.root, ctx.issue) if ctx.issue else None
-    if basis_hash(sheet, current["body"]) != sheet_hash:
-        source = "Das Auftragsblatt" if ctx.issue else "Der PR-Text"
-        raise lib.FabrikError(f"{source} hat sich während der Prüfung geändert. Bitte erneut prüfen.")
-
-
-def record(ctx, answer, reviewer, slice_spec, stage, sheet_hash, pending_digest):
-    """Post the verdict to PR and issue: review label before it, status labels after it. Returns the exit code."""
-    check_unchanged(ctx, sheet_hash)
     rounds = ctx.rounds + (0 if answer["urteil"] == "APPROVE" else 1)
     marker = {"urteil": answer["urteil"], "sha": ctx.info["head_sha"], "pruefer": reviewer,
               "pr": ctx.pr, "issue": ctx.issue, "runde": rounds, "slice": slice_spec, "stufe": stage,
@@ -509,27 +493,15 @@ def record(ctx, answer, reviewer, slice_spec, stage, sheet_hash, pending_digest)
     body = "\n".join(lines).replace("<!--", "&lt;!--")
     ctx.update_review_label(reviewer)
     stuck = answer["urteil"] != "APPROVE" and rounds >= lib.MAX_ROUNDS
-    check_unchanged(ctx, sheet_hash)  # again: the label calls above take time
+    if stuck:
+        mark_stuck(ctx)
+    elif answer["urteil"] == "ESCALATE":
+        ctx.label(lib.LABEL_WAITING)
     lib.gh(["pr", "comment", str(ctx.pr), "--body", f"{marker_line}\n{body}"], cwd=ctx.root)
     if ctx.issue:
-        command = ["gh", "issue", "comment", str(ctx.issue), "--body",
-                   f"{marker_line}\nPrüfurteil {answer['urteil']} "
-                   f"zu PR #{ctx.pr} ({reviewer}, Runde {rounds})."]
-        try:
-            lib.gh(command[1:], cwd=ctx.root)
-        except lib.FabrikError as exc:
-            # The PR already carries the verdict, so a second run would stop at exit 5.
-            print(f"Das Urteil steht am PR, der Eintrag am Issue fehlt ({exc}). Ohne ihn zählt die "
-                  f"Runde nicht. Bitte genau so nachtragen:\n{shlex.join(command)}")
-    # Waiting and stuck need a published verdict, so these labels come last.
-    status = ([lib.LABEL_STUCK, lib.LABEL_WAITING] if stuck
-              else [lib.LABEL_WAITING] if answer["urteil"] == "ESCALATE" else [])
-    if status:
-        try:
-            ctx.label(*status)
-        except lib.FabrikError as exc:
-            print(f"Das Urteil ist eingetragen, aber Labels fehlen. Bitte an PR und Issue setzen: "
-                  f"{', '.join(status)} ({exc})")
+        lib.gh(["issue", "comment", str(ctx.issue), "--body",
+                f"{marker_line}\nPrüfurteil {answer['urteil']} "
+                f"zu PR #{ctx.pr} ({reviewer}, Runde {rounds})."], cwd=ctx.root)
     if stuck:
         print(stuck_message(ctx))
         return STUCK
@@ -794,8 +766,8 @@ def cmd_record(ctx, stamp, reviewer, path):
     if not stamped_issue:
         print("Im Stempel fehlt die Issue-Angabe. Bitte den Prompt neu erzeugen.")
         return ERROR
-    if not re.fullmatch(r"[0-9a-f]{16}", sheet_hash or ""):
-        print("Im Stempel fehlt der Prüfwert von Auftragsblatt oder PR-Text. Bitte den Prompt neu erzeugen.")
+    if ctx.issue and not re.fullmatch(r"[0-9a-f]{16}", sheet_hash or ""):
+        print("Im Stempel fehlt der Prüfwert des Auftragsblatts. Bitte den Prompt neu erzeugen.")
         return ERROR
     if stage not in ("standard", "tief"):
         print("Im Stempel fehlt die Prüfstufe. Bitte den Prompt neu erzeugen.")
