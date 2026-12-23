@@ -117,18 +117,11 @@ class GuardedRunTest(GuardCase):
         path = self.tmp / "session.jsonl"
         for payload, expected in (
                 ({"type": "function_call", "name": "spawn_agent", "arguments": "{}"}, True),
-                ({"type": "custom_tool_call", "name": "exec",
-                  "input": "await tools.collaboration__spawn_agent({})"}, True),
+                ({"type": "function_call", "name": "collaboration__spawn_agent", "arguments": "{}"}, True),
                 ({"type": "function_call", "name": "exec_command",
                   "arguments": json.dumps({"cmd": "rg spawn_agent kit"})}, False),
                 ({"type": "custom_tool_call", "name": "exec",
-                  "input": 'await tools.exec_command({cmd: "rg spawn_agent"})'}, False),
-                ({"type": "custom_tool_call", "name": "exec",
-                  "input": """await tools.exec_command({cmd: "rg 'tools.spawn_agent(' ."})"""}, False),
-                ({"type": "custom_tool_call", "name": "exec",
-                  "input": "// tools.spawn_agent()\nawait tools.exec_command({cmd: `tools.spawn_agent(`})"}, False),
-                ({"type": "custom_tool_call", "name": "exec",
-                  "input": """text("it's"); await tools.spawn_agent({message: "x"})"""}, True),
+                  "input": 'text(/tools.spawn_agent(foo)/.source); tools.exec_command({cmd: "rg spawn_agent"})'}, False),
                 ({"type": "function_call", "name": "respawn_agents", "arguments": "{}"}, False)):
             with self.subTest(payload=payload):
                 path.write_text(json.dumps({"type": "response_item", "payload": payload}) + "\n", encoding="utf-8")

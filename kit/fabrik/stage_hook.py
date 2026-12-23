@@ -152,9 +152,9 @@ def decide_merge(info, config, cwd=None, repo=None):
     # Only before the merge: afterwards a ticked box in the order sheet must not block shipping.
     if decision != DENY and lib.basis_changed(lib.final_verdict_for(info["comments"], info["head_sha"]),
                                               info["body"], cwd=cwd, repo=repo):
-        return DENY, ("Merge gesperrt: Auftragsblatt, PR-Text oder verknüpftes Issue hat sich seit dem "
-                      f"Prüfurteil für PR #{info['number']} geändert. Der PR-Text muss das geprüfte Issue nennen, sonst "
-                      "erneut prüfen lassen.")
+        return DENY, (f"Merge gesperrt: Auftragsblatt, PR-Text oder verknüpftes Issue von PR #{info['number']} "
+                      "passt nicht mehr zum Prüfurteil. Erneut prüfen lassen. Wurde mit --issue geprüft, "
+                      "muss der PR-Text genau dieses Issue nennen (Refs #N).")
     return decision, reason
 
 

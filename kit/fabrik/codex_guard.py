@@ -30,8 +30,6 @@ DEFAULT_LIMITS = {"tokens": 600_000, "punkte_pruefung": 8, "tokens_tief": 1_000_
 POLL_S = 1.0
 # Codex meldet das Fensterende auf wenige Sekunden schwankend.
 WINDOW_TOLERANCE_S = 600
-CODE_TEXT = re.compile(r"""\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|//[^\n]*|/\*.*?\*/""", re.S)
-SPAWN_CALL = re.compile(r"\btools\.(?:\w+__)?spawn_agent\s*\(")
 SHELL_OPERATORS = re.compile(r"[;&|`\n]|\$\(")
 
 
@@ -166,11 +164,9 @@ def _usage_of(path):
     for event in _json_lines(path):
         payload = event.get("payload") or {}
         if payload.get("type") in ("function_call", "custom_tool_call"):
-            # Name of the tool, or a call from code. Strings and comments only mention it.
-            # A subagent started in another way still shows up as a child session.
-            code = str(payload.get("input") or "") if payload["type"] == "custom_tool_call" else ""
-            spawned = (spawned or str(payload.get("name")).split("__")[-1] == "spawn_agent"
-                       or bool(SPAWN_CALL.search(CODE_TEXT.sub('""', code))))
+            # Only the tool's own name: arguments and code may mention it without calling it.
+            # A subagent started from code shows up as a child session, see inspect().
+            spawned = spawned or str(payload.get("name")).split("__")[-1] == "spawn_agent"
         if payload.get("type") != "token_count":
             continue
         total = (payload.get("info") or {}).get("total_token_usage") or total

@@ -135,8 +135,8 @@ class DecideEndToEndTest(RepoCase):
                 ("Refs #3 und mehr", "Ziel: x", {"issue": 3, "blatt": sheet}, hook.PASS),
                 ("Refs #3", "Ziel: y", {"issue": 3, "blatt": sheet}, hook.DENY),
                 ("Refs #4", "Ziel: x", {"issue": 3, "blatt": sheet}, hook.DENY),
-                ("Ohne Verweis", "Ziel: x", {"issue": 3, "blatt": sheet}, hook.PASS),  # from --issue 3
-                ("Ohne Verweis", "Ziel: y", {"issue": 3, "blatt": sheet}, hook.DENY),
+                ("Verweis entfernt", "Ziel: x", {"issue": 3, "blatt": sheet}, hook.DENY),
+                ("Refs #2 und Refs #3", "Ziel: x", {"issue": 3, "blatt": sheet}, hook.DENY),
                 ("Text", "", {"issue": None, "blatt": text}, hook.PASS),
                 ("Text neu", "", {"issue": None, "blatt": text}, hook.DENY),
                 ("Refs #3", "Ziel: x", {"issue": None, "blatt": text}, hook.DENY)):
