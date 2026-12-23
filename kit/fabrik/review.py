@@ -179,24 +179,6 @@ def parse_answer(text, expected_id=None, require_criteria=True):
             "frage": str(last.get("frage") or "")}
 
 
-def resolve_issue(explicit_issue, body):
-    if explicit_issue:
-        return explicit_issue
-    refs = lib.referenced_issues(body)
-    return refs[0] if refs else None
-
-
-def order_sheet(root, issue):
-    data = lib.gh_json(["issue", "view", str(issue), "--json", "title,body"], cwd=root) or {}
-    return data.get("title") or "", data.get("body") or ""
-
-
-def basis_hash(sheet, pr_body):
-    """Hash of what the PR is reviewed against: the order sheet, or the PR text without one."""
-    content = json.dumps(sheet if sheet is not None else ["PR-Text", pr_body or ""], ensure_ascii=False)
-    return hashlib.sha256(content.encode("utf-8")).hexdigest()[:16]
-
-
 def diff_base(info):
     return info["base_sha"] or info["base"]
 
@@ -232,7 +214,7 @@ class Context:
         self.info = lib.pr_info(pr, cwd=root, fields=lib.PR_FIELDS + ",baseRefOid")
         self.pr = self.info["number"]
         self.explicit_issue = issue
-        self.issue = resolve_issue(issue, self.info["body"])
+        self.issue = lib.resolve_issue(issue, self.info["body"])
 
     @cached_property
     def revision(self):
@@ -279,11 +261,11 @@ class Context:
 
     @cached_property
     def order_sheet(self):
-        return order_sheet(self.root, self.issue) if self.issue else ("", "")
+        return lib.order_sheet(self.issue, cwd=self.root) if self.issue else ("", "")
 
     @cached_property
     def sheet_hash(self):
-        return basis_hash(self.order_sheet if self.issue else None, self.info["body"])
+        return lib.basis_hash(self.order_sheet if self.issue else None, self.info["body"])
 
     @cached_property
     def rounds(self):
@@ -303,7 +285,13 @@ class Context:
                 lib.gh([kind, "edit", str(number), "--remove-label", label], cwd=self.root)
 
     def already_reviewed(self):
-        return lib.verdict_for(self.info["comments"], self.info["head_sha"])
+        """Verdict for this commit, unless its order sheet, PR text or issue changed since."""
+        verdict = lib.verdict_for(self.info["comments"], self.info["head_sha"])
+        if verdict and verdict.get("blatt") is not None and (
+                verdict.get("issue") != self.issue
+                or lib.basis_changed(verdict, self.info["body"], cwd=self.root)):
+            return None
+        return verdict
 
     def label(self, *labels):
         for kind, number in (("pr", self.pr), ("issue", self.issue)):
@@ -488,9 +476,9 @@ def check_unchanged(ctx, sheet_hash):
         raise lib.FabrikError("Der PR-Commit hat sich während der Prüfung geändert. Bitte erneut prüfen.")
     if diff_base(current) != diff_base(ctx.info):
         raise lib.FabrikError("Die Basis des PR hat sich während der Prüfung geändert. Bitte erneut prüfen.")
-    check_stamp_issue(issue_label(ctx.issue), resolve_issue(ctx.explicit_issue, current["body"]))
-    sheet = order_sheet(ctx.root, ctx.issue) if ctx.issue else None
-    if basis_hash(sheet, current["body"]) != sheet_hash:
+    check_stamp_issue(issue_label(ctx.issue), lib.resolve_issue(ctx.explicit_issue, current["body"]))
+    sheet = lib.order_sheet(ctx.issue, cwd=ctx.root) if ctx.issue else None
+    if lib.basis_hash(sheet, current["body"]) != sheet_hash:
         source = "Das Auftragsblatt" if ctx.issue else "Der PR-Text"
         raise lib.FabrikError(f"{source} hat sich während der Prüfung geändert. Bitte erneut prüfen.")
 
@@ -500,7 +488,7 @@ def record(ctx, answer, reviewer, slice_spec, stage, sheet_hash, pending_digest)
     check_unchanged(ctx, sheet_hash)
     rounds = ctx.rounds + (0 if answer["urteil"] == "APPROVE" else 1)
     marker = {"urteil": answer["urteil"], "sha": ctx.info["head_sha"], "pruefer": reviewer,
-              "pr": ctx.pr, "issue": ctx.issue, "runde": rounds, "slice": slice_spec, "stufe": stage,
+              "pr": ctx.pr, "issue": ctx.issue, "issue_angegeben": bool(ctx.explicit_issue), "runde": rounds, "slice": slice_spec, "stufe": stage,
               "merge_base": ctx.merge_base, "blatt": sheet_hash, "ausstehend": pending_digest}
     slice_label = f"Scheibe {slice_spec}, " if slice_spec else ""
     lines = [f"**Prüfurteil: {answer['urteil']}** ({reviewer}, Commit {ctx.info['head_sha'][:7]}, "

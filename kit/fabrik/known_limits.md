@@ -14,6 +14,7 @@ Diese Grenzen sind dokumentiert und bewusst angenommen. `review.py` übernimmt s
 - Beim Squash gelangen die `Gebaut-von`-Trailer der einzelnen Commits nicht auf den Hauptzweig. Die Bauherkunft wird am PR geprüft.
 - Das Urteil ist an den Head-Commit gebunden. Wer danach den Zielzweig des PR wechselt, greift bewusst in den geprüften Stand ein.
 - Zwischen der letzten Prüfung der Grundlage und dem Anlegen des Kommentars liegt ein Aufruf von `gh`. Eine Änderung in diesem Augenblick wird nicht erkannt.
+- Ändert sich nach einem `APPROVE` das Auftragsblatt, der PR-Text oder das verknüpfte Issue, sperrt nur der Stufen-Hook den Merge. Die Merge-Prüfung in der CI erkennt das nicht, und Ship prüft es nicht mehr. Urteile aus Kit-Versionen ohne Prüfwert gelten weiter allein für ihren Commit.
 - Fehlt nach einem eingetragenen Urteil der Eintrag am Issue, werden die Statuslabels trotzdem gesetzt. Das Skript nennt den Befehl zum Nachtragen.
 - Das ausführende Konto braucht Schreibrecht. Darf es nur kommentieren und Labels setzen, zählt sein Urteil nicht, die Statuslabels werden aber gesetzt.
 - Prüfurteile, zurückgesetzte Runden und Eskalationen zählen nur von Konten mit Schreibrecht im Repo, nie von `github-actions`. Arbeiten Bau, Prüfung und Product Owner mit demselben Konto, trennt das die Rollen nicht: Es schützt vor Fremden, nicht vor einem Agenten, der ein Urteil absichtlich fälscht. Dafür bräuchte es ein eigenes Konto oder eine GitHub App.

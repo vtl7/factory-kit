@@ -30,6 +30,7 @@ DEFAULT_LIMITS = {"tokens": 600_000, "punkte_pruefung": 8, "tokens_tief": 1_000_
 POLL_S = 1.0
 # Codex meldet das Fensterende auf wenige Sekunden schwankend.
 WINDOW_TOLERANCE_S = 600
+SPAWN_CALL = re.compile(r"\btools\.\w*spawn_agent\s*\(")
 SHELL_OPERATORS = re.compile(r"[;&|`\n]|\$\(")
 
 
@@ -164,8 +165,10 @@ def _usage_of(path):
     for event in _json_lines(path):
         payload = event.get("payload") or {}
         if payload.get("type") in ("function_call", "custom_tool_call"):
-            call = f"{payload.get('name')} {payload.get('arguments') or payload.get('input') or ''}"
-            spawned = spawned or "spawn_agent" in call
+            # Name of the tool, or a call from code. The bare word also occurs in searches and texts.
+            spawned = (spawned or "spawn_agent" in str(payload.get("name"))
+                       or payload["type"] == "custom_tool_call"
+                       and bool(SPAWN_CALL.search(str(payload.get("input") or ""))))
         if payload.get("type") != "token_count":
             continue
         total = (payload.get("info") or {}).get("total_token_usage") or total
@@ -201,7 +204,8 @@ def inspect(thread_id, since):
         report["tokens"] = {name: sum(t.get(key, 0) for t in totals) for name, key in
                             (("eingabe", "input_tokens"), ("cache", "cached_input_tokens"),
                              ("ausgabe", "output_tokens"))}
-    report["sitzungen"] = (parent is not None) + max(len(children), 1 if spawned else 0)
+    # A child proves a main session, even if its file is missing.
+    report["sitzungen"] = bool(parent or children) + max(len(children), 1 if spawned else 0)
     return report
 
 

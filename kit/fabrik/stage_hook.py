@@ -147,8 +147,14 @@ def decide_pr(info, config, action="Merge"):
     return PASS, reason
 
 
-def decide_merge(info, config):
-    return decide_pr(info, config, "Merge")
+def decide_merge(info, config, cwd=None, repo=None):
+    decision, reason = decide_pr(info, config, "Merge")
+    # Only before the merge: afterwards a ticked box in the order sheet must not block shipping.
+    if decision != DENY and lib.basis_changed(lib.final_verdict_for(info["comments"], info["head_sha"]),
+                                              info["body"], cwd=cwd, repo=repo):
+        return DENY, ("Merge gesperrt: Auftragsblatt, PR-Text oder verknüpftes Issue hat sich seit dem "
+                      f"Prüfurteil für PR #{info['number']} geändert. Erneut prüfen lassen.")
+    return decision, reason
 
 
 def decide_ship(root, config):
@@ -213,7 +219,7 @@ def decide(command, root):
         try:
             if kind == "merge":
                 info = lib.pr_info(detail["ref"], detail["repo"], cwd=root)
-                results.append(decide_merge(info, config))
+                results.append(decide_merge(info, config, root, detail["repo"]))
             elif kind == "push-main":
                 results.append((DENY, f"Direkter Push auf {main_branch} ist gesperrt. "
                                       "Weg über PR und Merge."))
