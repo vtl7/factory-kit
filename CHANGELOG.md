@@ -8,6 +8,8 @@ Solange die Hauptnummer 0 ist, kann jede Nebenversion (0.x) Inkompatibles mitbri
 
 ## Unveröffentlicht
 
+## 0.5.0 – 2026-12-23
+
 ### Prüfläufe begrenzt
 
 - Prüfläufe mit Codex starten ohne Skills, Unteragenten, Apps und Plugins. Startet doch ein Unteragent oder fehlt die Sitzungsdatei, wird das Urteil verworfen.
