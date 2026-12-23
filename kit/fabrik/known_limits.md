@@ -14,11 +14,13 @@ Diese Grenzen sind dokumentiert und bewusst angenommen. `review.py` übernimmt s
 - Beim Squash gelangen die `Gebaut-von`-Trailer der einzelnen Commits nicht auf den Hauptzweig. Die Bauherkunft wird am PR geprüft.
 - Das Urteil ist an den Head-Commit gebunden. Wer danach den Zielzweig des PR wechselt, greift bewusst in den geprüften Stand ein.
 - Zwischen der letzten Prüfung der Grundlage und dem Anlegen des Kommentars liegt ein Aufruf von `gh`. Eine Änderung in diesem Augenblick wird nicht erkannt.
+- Ändert sich nach einem `APPROVE` das Auftragsblatt, der PR-Text oder das verknüpfte Issue, sperrt nur der Stufen-Hook den Merge. Die Merge-Prüfung in der CI erkennt das nicht, und Ship prüft es nicht mehr. Urteile aus Kit-Versionen ohne Prüfwert gelten weiter allein für ihren Commit.
 - Fehlt nach einem eingetragenen Urteil der Eintrag am Issue, werden die Statuslabels trotzdem gesetzt. Das Skript nennt den Befehl zum Nachtragen.
 - Das ausführende Konto braucht Schreibrecht. Darf es nur kommentieren und Labels setzen, zählt sein Urteil nicht, die Statuslabels werden aber gesetzt.
 - Prüfurteile, zurückgesetzte Runden und Eskalationen zählen nur von Konten mit Schreibrecht im Repo, nie von `github-actions`. Arbeiten Bau, Prüfung und Product Owner mit demselben Konto, trennt das die Rollen nicht: Es schützt vor Fremden, nicht vor einem Agenten, der ein Urteil absichtlich fälscht. Dafür bräuchte es ein eigenes Konto oder eine GitHub App.
 - Läufe ohne Sitzungsdatei, etwa mit `--ephemeral`, und Verbrauch auf anderen Geräten werden erst nach dem nächsten Partnerlauf sichtbar. Ein Quellstand über 30 Minuten wird als veraltet protokolliert. Die Bremse wertet weiterhin den gelesenen Stand aus.
 - Codex meldet den Verbrauch erst nach jeder Modellanfrage. Eine Obergrenze je Prüfung kann um eine Anfrage überschritten werden; ein dann schon fertiger Lauf zählt. Punkte zählen auch andere Läufe desselben Kontos im selben Zeitraum mit. Ohne Wert vor dem Lauf sind sie eine Untergrenze; meldet Codex kein Kontingent, gilt nur die Token-Grenze.
+- Ein Unteragent wird am Werkzeugaufruf oder an seiner Sitzungsdatei erkannt. Startet ihn Programmcode und fehlt seine Sitzungsdatei, bleibt er unbemerkt.
 - Die Punkte werden nur aus der Hauptsitzung gelesen. Startet trotz Sperre ein Unteragent, wird der Lauf verworfen; seine Token zählen mit, sein späterer Punkteverbrauch kann im Auftragsbudget fehlen.
 - Sperre, Rundenstand und Punktebudget liegen beim Nutzungsprotokoll. Wer `FABRIK_USAGE_LOG` umlegt oder den Ordner nicht beschreibbar macht, hebelt sie aus. Das gilt auch bei vollem Datenträger: Der Lauf zählt dann nicht zum Budget.
 - Budgets, die nur an einem Namen hängen (`--auftrag`), lassen sich nicht zurücksetzen; ein neuer Name beginnt bei null.

@@ -456,6 +456,31 @@ class CompactPromptTest(ReviewCase):
                     code, out = self.call(*record)
                 self.assertEqual(code, 0, out)
 
+    def test_changed_basis_after_approve_allows_a_new_review_of_the_same_commit(self):
+        self.set_partner(APPROVE)
+        for body, change in (("Refs #3", self.change_order_sheet), ("Ohne Auftrag", self.change_pr_text),
+                             ("Ohne Auftrag", lambda: setattr(self, "pr_body", "Refs #3"))):
+            with self.subTest(body=body, change=change):
+                self.pr_comments.clear()
+                self.issue_comments.clear()
+                self.pr_body = body
+                self.assertEqual(self.call("run", "--pr", "7")[0], 0)
+                self.assertEqual(self.call("run", "--pr", "7")[0], review.NO_NEW_DIFF)
+                change()
+                code, out = self.call("run", "--pr", "7")
+                self.assertEqual(code, 0, out)
+                self.assertEqual(len(self.pr_comments), 2)
+
+    def test_explicit_issue_is_not_reviewed_twice(self):
+        self.set_partner(APPROVE)
+        for body in ("Refs #4", "Ohne Verweis"):
+            with self.subTest(body=body):
+                self.pr_comments.clear()
+                self.issue_comments.clear()
+                self.pr_body = body
+                self.assertEqual(self.call("run", "--pr", "7", "--issue", "3")[0], 0)
+                self.assertEqual(self.call("run", "--pr", "7", "--issue", "3")[0], review.NO_NEW_DIFF)
+
     def test_partner_verdict_is_refused_if_basis_changes_during_run(self):
         self.set_partner(APPROVE)
         real = review.run_partner

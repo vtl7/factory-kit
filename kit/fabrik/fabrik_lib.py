@@ -7,6 +7,7 @@ Standard library only, Python 3.9+. Every script in this folder imports this mod
 """
 
 import argparse
+import hashlib
 import json
 import math
 import os
@@ -603,6 +604,40 @@ def final_verdict_for(bodies, sha):
     if isinstance(scope, str) and re.fullmatch(r"0*([1-9][0-9]*)/0*\1", scope):
         return verdict
     return None
+
+
+def resolve_issue(explicit_issue, body):
+    if explicit_issue:
+        return explicit_issue
+    refs = referenced_issues(body)
+    return refs[0] if refs else None
+
+
+def order_sheet(issue, cwd=None, repo=None):
+    args = ["issue", "view", str(issue), "--json", "title,body"] + (["-R", repo] if repo else [])
+    data = gh_json(args, cwd=cwd) or {}
+    return data.get("title") or "", data.get("body") or ""
+
+
+def basis_hash(sheet, pr_body):
+    """Hash of what the PR is reviewed against: the order sheet, or the PR text without one."""
+    content = json.dumps(sheet if sheet is not None else ["PR-Text", pr_body or ""], ensure_ascii=False)
+    return hashlib.sha256(content.encode("utf-8")).hexdigest()[:16]
+
+
+def basis_changed(verdict, pr_body, cwd=None, repo=None):
+    """Whether the order sheet, the PR text or the linked issue differs from this verdict's.
+
+    Verdicts of older kits carry no hash. They stay bound to their commit only. The PR
+    text must name the reviewed issue, also if it was given with --issue.
+    """
+    if verdict.get("blatt") is None:
+        return False
+    issue = verdict.get("issue")
+    if issue != resolve_issue(None, pr_body):
+        return True
+    sheet = order_sheet(issue, cwd=cwd, repo=repo) if issue else None
+    return basis_hash(sheet, pr_body) != verdict["blatt"]
 
 
 def rounds_used(bodies):

@@ -164,8 +164,9 @@ def _usage_of(path):
     for event in _json_lines(path):
         payload = event.get("payload") or {}
         if payload.get("type") in ("function_call", "custom_tool_call"):
-            call = f"{payload.get('name')} {payload.get('arguments') or payload.get('input') or ''}"
-            spawned = spawned or "spawn_agent" in call
+            # Only the tool's own name: arguments and code may mention it without calling it.
+            # A subagent started from code shows up as a child session, see inspect().
+            spawned = spawned or str(payload.get("name")).split("__")[-1] == "spawn_agent"
         if payload.get("type") != "token_count":
             continue
         total = (payload.get("info") or {}).get("total_token_usage") or total
@@ -201,7 +202,8 @@ def inspect(thread_id, since):
         report["tokens"] = {name: sum(t.get(key, 0) for t in totals) for name, key in
                             (("eingabe", "input_tokens"), ("cache", "cached_input_tokens"),
                              ("ausgabe", "output_tokens"))}
-    report["sitzungen"] = (parent is not None) + max(len(children), 1 if spawned else 0)
+    # A child proves a main session, even if its file is missing.
+    report["sitzungen"] = bool(parent or children) + max(len(children), 1 if spawned else 0)
     return report
 
 

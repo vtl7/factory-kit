@@ -127,6 +127,35 @@ class DecideEndToEndTest(RepoCase):
         self.assertEqual(decision, hook.DENY)
         self.assertIn("nur Zwischenurteil für Scheibe 1/2", reason)
 
+    def test_merge_denied_if_basis_changed_after_approve(self):
+        sheet = lib.basis_hash(("Auftrag", "Ziel: x"), "")
+        text = lib.basis_hash(None, "Text")
+        for body, issue_body, marker, expected in (
+                ("Refs #3", "Ziel: x", {"issue": 3, "blatt": sheet}, hook.PASS),
+                ("Refs #3 und mehr", "Ziel: x", {"issue": 3, "blatt": sheet}, hook.PASS),
+                ("Refs #3", "Ziel: y", {"issue": 3, "blatt": sheet}, hook.DENY),
+                ("Refs #4", "Ziel: x", {"issue": 3, "blatt": sheet}, hook.DENY),
+                ("Verweis entfernt", "Ziel: x", {"issue": 3, "blatt": sheet}, hook.DENY),
+                ("Refs #2 und Refs #3", "Ziel: x", {"issue": 3, "blatt": sheet}, hook.DENY),
+                ("Text", "", {"issue": None, "blatt": text}, hook.PASS),
+                ("Text neu", "", {"issue": None, "blatt": text}, hook.DENY),
+                ("Refs #3", "Ziel: x", {"issue": None, "blatt": text}, hook.DENY)):
+            with self.subTest(body=body, issue_body=issue_body, marker=marker):
+                fake = FakeGh().on(["api"], [{"number": 7}]).on(["pr", "view"], pr_json(
+                    files=["src/a.py"], body=body, comments=[verdict_comment("APPROVE", **marker)])).on(
+                    ["issue", "view"], {"title": "Auftrag", "body": issue_body})
+                decision, reason = self.decide("gh pr merge 7 -R o/r", fake)
+                self.assertEqual(decision, expected, reason)
+                for call in fake.called("issue", "view"):
+                    self.assertEqual(call[-2:], ["-R", "o/r"])
+                self.assertEqual(self.decide("./ship.sh", fake)[0], hook.PASS)
+
+    def test_unreadable_order_sheet_denies(self):
+        fake = FakeGh().on(["pr", "view"], pr_json(files=["src/a.py"], comments=[
+            verdict_comment("APPROVE", issue=3, blatt="0" * 16)])).on(
+            ["issue", "view"], lambda args: (1, "", "not found"))
+        self.assertEqual(self.decide("gh pr merge 7", fake)[0], hook.DENY)
+
     def test_unreadable_pr_denies(self):
         fake = FakeGh().on(["pr", "view"], lambda args: (1, "", "no pull requests found"))
         self.assertEqual(self.decide("gh pr merge 99", fake)[0], hook.DENY)

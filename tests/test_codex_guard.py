@@ -38,9 +38,11 @@ def rollout(thread, meta, tokens, percent):
 
 
 print(json.dumps({"type": "thread.started", "thread_id": "parent"}), flush=True)
-if mode not in ("no-session", "late"):
+if mode not in ("no-session", "late", "orphan"):
     rollout("parent", {"source": "exec"}, 700_000 if mode == "expensive" else 1000, 3)
 if mode == "subagent":
+    rollout("child", {"source": {"subagent": {"thread_spawn": {"parent_thread_id": "parent"}}}}, 5, 3)
+if mode == "orphan":
     rollout("child", {"source": {"subagent": {"thread_spawn": {"parent_thread_id": "parent"}}}}, 5, 3)
 if mode in ("expensive", "subagent"):
     time.sleep(30)
@@ -101,6 +103,29 @@ class GuardedRunTest(GuardCase):
         self.assertEqual(self.pr_comments, [])
         self.assertEqual(self.ended()[-1]["sitzungen"], 2)
         self.assertEqual(self.ended()[-1]["tokens"], {"eingabe": 1005, "cache": 0, "ausgabe": 20})
+
+    def test_child_session_without_main_session_gives_no_verdict(self):
+        for poll in (0.05, 5):  # noticed while running, and only after exit code 0
+            with self.subTest(poll=poll), mock.patch.dict(os.environ, FAKE_MODE="orphan"), \
+                    mock.patch.object(codex_guard, "POLL_S", poll):
+                code, out = self.call("run", "--pr", "7")
+                self.assertEqual(code, 2, out)
+                self.assertIn("Unteragent", out)
+                self.assertEqual(self.pr_comments, [])
+
+    def test_only_real_spawn_calls_count_as_subagent(self):
+        path = self.tmp / "session.jsonl"
+        for payload, expected in (
+                ({"type": "function_call", "name": "spawn_agent", "arguments": "{}"}, True),
+                ({"type": "function_call", "name": "collaboration__spawn_agent", "arguments": "{}"}, True),
+                ({"type": "function_call", "name": "exec_command",
+                  "arguments": json.dumps({"cmd": "rg spawn_agent kit"})}, False),
+                ({"type": "custom_tool_call", "name": "exec",
+                  "input": 'text(/tools.spawn_agent(foo)/.source); tools.exec_command({cmd: "rg spawn_agent"})'}, False),
+                ({"type": "function_call", "name": "respawn_agents", "arguments": "{}"}, False)):
+            with self.subTest(payload=payload):
+                path.write_text(json.dumps({"type": "response_item", "payload": payload}) + "\n", encoding="utf-8")
+                self.assertEqual(codex_guard._usage_of(path)[2], expected)
 
     def test_token_cap_stops_the_run(self):
         with mock.patch.dict(os.environ, FAKE_MODE="expensive"):
