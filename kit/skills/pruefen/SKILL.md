@@ -45,4 +45,6 @@ Ergänze bei Zwischenprüfungen sowohl für `run` als auch für `prompt` die Arg
 ## Ein Prüflauf je Scheibe
 
 21. Prüfe nach jeder Scheibe mit grünem Gate. Den Entwurfs-PR gibt es ab der ersten Scheibe (Skill `bauen`); in einer Folgerunde liefert das Skript bei passendem Vorurteil den Teil-Diff, die Dateiliste des Gesamtdiffs und die bisherigen Funde.
-22. Urteile nie selbst über den eigenen Code und trage nie selbst ein Urteil ein, das kein Prüfer abgegeben hat.
+22. Starte `codex exec` nie selbst zum Prüfen, auch nicht für Folgerunden oder ohne PR. Ohne PR: `python3 .claude/fabrik/review.py frei --auftrag <Name> < auftrag.md`.
+23. Meldet das Skript „Prüflauf verworfen“ oder ein verbrauchtes Punktebudget, nicht wiederholen und nicht ausweichen: Übergabe mit der Meldung, `Stapel`, halten.
+24. Urteile nie selbst über den eigenen Code und trage nie selbst ein Urteil ein, das kein Prüfer abgegeben hat.
