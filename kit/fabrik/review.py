@@ -288,8 +288,7 @@ class Context:
         """Verdict for this commit, unless its order sheet, PR text or issue changed since."""
         verdict = lib.verdict_for(self.info["comments"], self.info["head_sha"])
         if verdict and verdict.get("blatt") is not None and (
-                verdict.get("issue") != self.issue
-                or lib.basis_changed(verdict, self.info["body"], cwd=self.root)):
+                verdict.get("issue"), verdict["blatt"]) != (self.issue, self.sheet_hash):
             return None
         return verdict
 
@@ -488,7 +487,7 @@ def record(ctx, answer, reviewer, slice_spec, stage, sheet_hash, pending_digest)
     check_unchanged(ctx, sheet_hash)
     rounds = ctx.rounds + (0 if answer["urteil"] == "APPROVE" else 1)
     marker = {"urteil": answer["urteil"], "sha": ctx.info["head_sha"], "pruefer": reviewer,
-              "pr": ctx.pr, "issue": ctx.issue, "issue_angegeben": bool(ctx.explicit_issue), "runde": rounds, "slice": slice_spec, "stufe": stage,
+              "pr": ctx.pr, "issue": ctx.issue, "runde": rounds, "slice": slice_spec, "stufe": stage,
               "merge_base": ctx.merge_base, "blatt": sheet_hash, "ausstehend": pending_digest}
     slice_label = f"Scheibe {slice_spec}, " if slice_spec else ""
     lines = [f"**Prüfurteil: {answer['urteil']}** ({reviewer}, Commit {ctx.info['head_sha'][:7]}, "

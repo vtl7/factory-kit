@@ -626,15 +626,16 @@ def basis_hash(sheet, pr_body):
 
 
 def basis_changed(verdict, pr_body, cwd=None, repo=None):
-    """Whether the order sheet, the PR text or the linked issue changed since this verdict.
+    """Whether the order sheet, the PR text or the linked issue differs from this verdict's.
 
-    Verdicts of older kits carry no hash. They stay bound to their commit only.
+    Verdicts of older kits carry no hash. They stay bound to their commit only. A PR text
+    without any issue does not contradict the verdict: the issue may come from --issue.
     """
     if verdict.get("blatt") is None:
         return False
     issue = verdict.get("issue")
-    # An issue given with --issue is not derived from the PR text, so the text cannot change it.
-    if not verdict.get("issue_angegeben") and issue != resolve_issue(None, pr_body):
+    refs = referenced_issues(pr_body)
+    if refs and issue not in refs:
         return True
     sheet = order_sheet(issue, cwd=cwd, repo=repo) if issue else None
     return basis_hash(sheet, pr_body) != verdict["blatt"]

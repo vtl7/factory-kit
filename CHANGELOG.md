@@ -15,6 +15,7 @@ Solange die Hauptnummer 0 ist, kann jede Nebenversion (0.x) Inkompatibles mitbri
 - Ein `APPROVE` gilt nicht mehr für den Merge, wenn sich danach das Auftragsblatt, das verknüpfte Issue oder, ohne Issue, der PR-Text ändert. Der Stufen-Hook sperrt, und `review.py` lässt für denselben Commit eine neue Prüfung zu.
 - Ein Prüflauf mit Unteragent wird auch dann verworfen, wenn nur dessen Sitzungsdatei vorliegt und die der Hauptsitzung fehlt.
 - Sucht der Prüfer nur nach dem Namen des Werkzeugs für Unteragenten, wird sein Lauf nicht mehr verworfen.
+- Wurde mit `--issue` geprüft und nennt der PR-Text nur andere Issues, sperrt der Stufen-Hook, bis der PR-Text das geprüfte Issue nennt.
 
 ## 0.5.0 – 2026-12-23
 

@@ -153,7 +153,8 @@ def decide_merge(info, config, cwd=None, repo=None):
     if decision != DENY and lib.basis_changed(lib.final_verdict_for(info["comments"], info["head_sha"]),
                                               info["body"], cwd=cwd, repo=repo):
         return DENY, ("Merge gesperrt: Auftragsblatt, PR-Text oder verknüpftes Issue hat sich seit dem "
-                      f"Prüfurteil für PR #{info['number']} geändert. Erneut prüfen lassen.")
+                      f"Prüfurteil für PR #{info['number']} geändert. Der PR-Text muss das geprüfte Issue nennen, sonst "
+                      "erneut prüfen lassen.")
     return decision, reason
 
 

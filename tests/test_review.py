@@ -471,6 +471,16 @@ class CompactPromptTest(ReviewCase):
                 self.assertEqual(code, 0, out)
                 self.assertEqual(len(self.pr_comments), 2)
 
+    def test_explicit_issue_is_not_reviewed_twice(self):
+        self.set_partner(APPROVE)
+        for body in ("Refs #4", "Ohne Verweis"):
+            with self.subTest(body=body):
+                self.pr_comments.clear()
+                self.issue_comments.clear()
+                self.pr_body = body
+                self.assertEqual(self.call("run", "--pr", "7", "--issue", "3")[0], 0)
+                self.assertEqual(self.call("run", "--pr", "7", "--issue", "3")[0], review.NO_NEW_DIFF)
+
     def test_partner_verdict_is_refused_if_basis_changes_during_run(self):
         self.set_partner(APPROVE)
         real = review.run_partner
