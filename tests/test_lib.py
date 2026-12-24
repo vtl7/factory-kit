@@ -174,11 +174,14 @@ class PartnerEnvTest(unittest.TestCase):
 
     def test_removes_addresses_with_credentials(self):
         env = {"DATABASE_URL": "postgres://app:geheim@example.com/x", "HTTPS_PROXY": "http://u:p@example.com:8080",
-               "INDEX_URL": "https://wert@example.com/simple", "HTTP_PROXY": "http://proxy.example.com:8080",
-               "REPO": "ssh://git@example.com/o/r", "PAGE": "https://example.com/a:b@c"}
+               "INDEX_URL": "https://wert@example.com/simple",
+               "PG_URL": "postgresql://example.com/app?user=app&password=beispiel",
+               "PG_DSN": "host=example.com password=beispiel", "SIGNED": "https://example.com/f?X-Amz-Signature=ab", "HTTP_PROXY": "http://proxy.example.com:8080",
+               "REPO": "ssh://git@example.com/o/r", "PAGE": "https://example.com/a:b@c?design=1",
+               "FLAGS": "--max-tokens=5 -Dkey=1"}
         kept, removed = lib.partner_env({"name": "p"}, env)
-        self.assertEqual(removed, ["DATABASE_URL", "HTTPS_PROXY", "INDEX_URL"])
-        self.assertEqual(sorted(kept), ["HTTP_PROXY", "PAGE", "REPO"])
+        self.assertEqual(removed, ["DATABASE_URL", "HTTPS_PROXY", "INDEX_URL", "PG_DSN", "PG_URL", "SIGNED"])
+        self.assertEqual(sorted(kept), ["FLAGS", "HTTP_PROXY", "PAGE", "REPO"])
         kept, _ = lib.partner_env({"name": "p", "umgebung_behalten": ["HTTPS_PROXY"]}, env)
         self.assertIn("HTTPS_PROXY", kept)
 

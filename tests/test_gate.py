@@ -223,39 +223,52 @@ class EquivalenceTest(RepoCase):
         self.assertTrue(ok, message)
         self.assertEqual(len(git(self.repo, "worktree", "list").splitlines()), 1)
 
-    def test_editable_install_does_not_hide_a_change(self):
-        exclude = self.repo / ".git/info/exclude"
-        exclude.write_text(".venv\n")
-        site = self.repo / ".venv/lib/python3.9/site-packages"
-        site.mkdir(parents=True)
-        python = self.repo / ".venv/bin/python3"
-        python.parent.mkdir()
-        # A fake environment: its python always sees the sources of the work tree.
-        python.write_text(f"#!/bin/sh\nPYTHONPATH='{self.repo}' exec '{sys.executable}' \"$@\"\n")
-        python.chmod(0o755)
+    def changed_behavior(self):
         self.write("show2.py", "from src.calc import double\nprint(double(2))\n")
+        self.write(".gitignore", ".venv\n__pycache__\n")
         self.commit("show2")
         git(self.repo, "update-ref", "refs/remotes/origin/main", "HEAD")
         self.write("src/calc.py", "def double(x):\n    return x * 3\n")
         self.commit("changed")
-        config = {"equivalence": "python3 show2.py"}
+
+    def test_python_path_into_the_work_tree_does_not_hide_a_change(self):
+        self.changed_behavior()
+        for path in (self.repo, self.repo.resolve()):
+            with self.subTest(path=path), mock.patch.dict(os.environ, PYTHONPATH=f"/nix{os.pathsep}{path}"):
+                ok, message, diff = gate.equivalence(self.repo, "origin/main", {
+                    "equivalence": f"'{sys.executable}' - < show2.py"}, 60)
+                self.assertFalse(ok)
+                self.assertIn("andere Ausgabe", message)
+                self.assertIn("+6", diff)
+
+    def test_activated_environment_does_not_hide_a_change(self):
+        self.changed_behavior()
+        python = self.repo / ".venv/bin/python3"
+        python.parent.mkdir(parents=True)
+        # Like an editable install: this python always sees the sources of the work tree.
+        python.write_text(f"#!/bin/sh\ncd '{self.repo}' && exec '{sys.executable}' -\n")
+        python.chmod(0o755)
         path = f"{python.parent}{os.pathsep}{os.environ['PATH']}"
         with mock.patch.dict(os.environ, PATH=path, VIRTUAL_ENV=str(self.repo / ".venv")):
-            (site / "other.pth").write_text("import sys\n")
-            self.assertFalse(gate.links_to_sources(self.repo / ".venv"))
-            (site / "project.pth").write_text(f"{self.repo}\n")
-            self.assertTrue(gate.links_to_sources(self.repo / ".venv"))
-            ok, message, _ = gate.equivalence(self.repo, "origin/main", config, 60)
-        self.assertFalse(ok, message)
+            ok, message, _ = gate.equivalence(self.repo, "origin/main", {"equivalence": "python3 - < show2.py"}, 60)
+        self.assertFalse(ok)
+        self.assertIn("andere Ausgabe", message)
 
-    def test_npm_workspace_counts_as_link_to_sources(self):
-        modules = self.repo / "node_modules"
-        (modules / ".store/a").mkdir(parents=True)
-        os.symlink(".store/a", modules / "a")
-        self.assertFalse(gate.links_to_sources(modules))
-        (modules / "@o").mkdir()
-        os.symlink(self.repo / "src", modules / "@o/b")
-        self.assertTrue(gate.links_to_sources(modules))
+    def test_command_cannot_change_installed_dependencies(self):
+        (self.repo / ".venv").mkdir()
+        (self.repo / ".venv/version").write_text("neu")
+        (self.repo / ".git/info/exclude").write_text(".venv\n")
+        with mock.patch.dict(os.environ, VIRTUAL_ENV=str(self.repo / ".venv")):
+            ok, message, _ = self.probe('mkdir -p .venv "$VIRTUAL_ENV" && echo alt > .venv/version '
+                                        '&& echo alt > "$VIRTUAL_ENV/version" && echo gleich')
+        self.assertTrue(ok, message)
+        self.assertEqual((self.repo / ".venv/version").read_text(), "neu")
+
+    def test_paths_next_to_the_work_tree_stay(self):
+        tree = self.repo.parent / "tree"
+        with mock.patch.dict(os.environ, A=f"{self.repo}-other/x", B=f"{self.repo}/x:{self.repo}"):
+            env = gate.env_for(self.repo, tree)
+        self.assertEqual((env["A"], env["B"]), (f"{self.repo}-other/x", f"{tree}/x:{tree}"))
 
     def test_skipped_with_behavior_change(self):
         self.write("src/calc.py", "def double(x):\n    return x * 3\n")

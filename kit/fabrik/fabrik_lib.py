@@ -251,8 +251,10 @@ def partner_setting(partner, key, stage):
 SECRET_ENV = re.compile(r"TOKEN(?:_|$)|SECRETS?(?:_|$)|PASSWORD|PASSWD|CREDENTIAL|(?:^|_)KEY$"
                         r"|(?:^|_)AUTH(?:_|$)", re.I)
 SECRET_ENV_EXACT = {"SSH_AUTH_SOCK", "GIT_ASKPASS", "SSH_ASKPASS", "SUDO_ASKPASS"}
-# Adressen mit eingebetteten Zugangsdaten, etwa DATABASE_URL oder ein Proxy mit Anmeldung.
-SECRET_URL = re.compile(r"://[^/\s:@]*:[^/\s@]+@|https?://[^/\s@]+@", re.I)
+# Zugangsdaten im Wert: vor dem @ einer Adresse oder als Parameter wie password=…
+SECRET_VALUE = re.compile(r"://[^/\s:@]*:[^/\s@]+@|https?://[^/\s@]+@"
+                          r"|(?:^|[?&;\s-])[\w.-]*(?:password|passwd|pwd|token|secret|credential|api_?key|access_?key"
+                          r"|signature|sig)\s*=\s*[^&;\s]", re.I)
 DEFAULT_ENV_KEEP = ("OPENAI_API_KEY", "CODEX_API_KEY")
 
 
@@ -266,7 +268,7 @@ def partner_env(partner, environ=None):
         raise FabrikError(f"Für Partner {partner.get('name')}: 'umgebung_behalten' muss eine Liste von Namen sein.")
     removed = sorted(name for name, value in environ.items()
                      if name not in keep and (name.upper() in SECRET_ENV_EXACT or SECRET_ENV.search(name)
-                                              or SECRET_URL.search(value)))
+                                              or SECRET_VALUE.search(value)))
     for name in removed:
         del environ[name]
     return environ, removed

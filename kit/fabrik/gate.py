@@ -18,6 +18,7 @@ import argparse
 import difflib
 import json
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -73,8 +74,8 @@ def protected_violations(changed, config):
 
 
 @contextmanager
-def temp_worktree(root, commit, shared=SHARED_DIRS):
-    """A temporary checkout of the commit, sharing installed dependencies with the work tree."""
+def temp_worktree(root, commit, shared=()):
+    """A temporary checkout of the commit. shared: installed dependencies to link from the work tree."""
     tmp = Path(tempfile.mkdtemp(prefix="fabrik-gate-"))
     tree = tmp / "tree"
     try:
@@ -96,24 +97,16 @@ def temp_worktree(root, commit, shared=SHARED_DIRS):
             print(f"Warnung: Worktree {tree} nicht entfernt: {err.strip()}", file=sys.stderr)
 
 
-def links_to_sources(directory):
-    """Whether installed dependencies point at project sources (editable install, npm workspace).
+def env_for(root, tree):
+    """The environment with every path into the work tree pointing at the checkout instead.
 
-    Shared between two checkouts, both would run the same sources."""
-    base = directory.resolve()
-    if directory.name == "node_modules":
-        return any(p.is_symlink() and base not in p.resolve().parents
-                   for pattern in ("*", "@*/*") for p in base.glob(pattern))
-    for site in base.glob("lib*/python*/site-packages"):
-        if any(site.glob("__editable__*")) or any(site.glob("*.egg-link")):
-            return True
-        for pth in site.glob("*.pth"):
-            for line in pth.read_text(encoding="utf-8", errors="replace").splitlines():
-                target = site / line.strip()
-                if line.strip() and not line.startswith(("import ", "import\t", "#")) \
-                        and target.is_dir() and base not in target.resolve().parents:
-                    return True
-    return False
+    Otherwise PYTHONPATH or an activated .venv would lead both runs to the sources of the work tree."""
+    places = {str(root): str(tree), str(root.resolve()): str(tree)}
+    for name in SHARED_DIRS:  # may be a link to a place outside the repo
+        if (root / name).is_dir():
+            places.setdefault(str((root / name).resolve()), str(tree / name))
+    pattern = re.compile("(?:%s)(?![\\w.-])" % "|".join(re.escape(p) for p in sorted(places, key=len, reverse=True)))
+    return {name: pattern.sub(lambda match: places[match[0]], value) for name, value in os.environ.items()}
 
 
 def equivalence(root, base, config, timeout):
@@ -121,28 +114,19 @@ def equivalence(root, base, config, timeout):
 
     Like a shadow run: the old state is the reference, the new state has to match it exactly.
     Both must end with exit code 0: a command that crashes on both proves nothing. Both run in
-    their own checkout, so the command cannot change the work tree. Returns (ok, message, details)."""
+    a fresh checkout without node_modules or .venv: shared ones could point both runs at the same
+    sources, and the command could change them. Returns (ok, message, details)."""
     command = config["equivalence"]
     merge_base = lib.git(["merge-base", base, "HEAD"], cwd=root).strip()
-    unshared = [name for name in SHARED_DIRS if (root / name).is_dir() and links_to_sources(root / name)]
-    shared = [name for name in SHARED_DIRS if name not in unshared]
-    env = dict(os.environ)
-    if unshared:
-        # An activated environment would lead back to the same sources.
-        env.pop("VIRTUAL_ENV", None)
-        blocked = [(root / name).resolve() for name in unshared]
-        env["PATH"] = os.pathsep.join(
-            entry for entry in env.get("PATH", "").split(os.pathsep)
-            if not any(b in (Path(entry).resolve(), *Path(entry).resolve().parents) for b in blocked))
     outputs = []
     for label, commit in (("neuem", "HEAD"), ("altem", merge_base)):
-        with temp_worktree(root, commit, shared) as tree:
-            code, out, err = capture(command, tree, timeout, env)
+        with temp_worktree(root, commit) as tree:
+            code, out, err = capture(command, tree, timeout, env_for(root, tree))
         if code != 0:
             detail = err.splitlines()[-TAIL_LINES:]
-            if unshared:
-                detail.append(f"Hinweis: {', '.join(unshared)} verweist auf Quellen im Arbeitsverzeichnis und wird "
-                              "nicht geteilt. Der Befehl muss seine Umgebung selbst einrichten.")
+            if any((root / name).is_dir() for name in SHARED_DIRS):
+                detail.append("Hinweis: Die Probe läuft in einem frischen Worktree ohne node_modules und .venv. "
+                              "Der Befehl muss seine Umgebung selbst einrichten.")
             return False, (f"Gleichheitsprobe rot: `{command}` auf {label} Stand nicht auswertbar "
                            f"(Exitcode {code})"), detail
         outputs.append(out)
@@ -180,7 +164,7 @@ def red_green(root, base, config, changed, timeout):
     code, _ = shell(command, root, timeout)
     if code != 0:
         return False, f"Rot-Grün-Probe rot: neue Tests auf neuem Stand nicht grün (Exitcode {code})"
-    with temp_worktree(root, base) as old:
+    with temp_worktree(root, base, SHARED_DIRS) as old:
         for path in tests:
             target = old / path
             target.parent.mkdir(parents=True, exist_ok=True)
