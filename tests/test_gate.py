@@ -1,6 +1,8 @@
+import os
 import subprocess
 import sys
 import unittest
+from unittest import mock
 
 from helpers import RepoCase, CONFIG, KIT_SCRIPTS, git
 import gate
@@ -120,6 +122,192 @@ class GateTest(RepoCase):
         self.commit("slice 2 without test")
         result = gate.run_gate(self.repo, "origin/main", slice_base=first, behavior_change=True)
         self.assertFalse(result["green"])
+
+
+
+EQUIVALENCE_CONFIG = CONFIG + 'equivalence: "python3 show.py"\n'
+SHOW = "import sys\nsys.path.insert(0, '.')\nfrom src.calc import double\nprint(double(2), double(5))\n"
+
+
+class EquivalenceTest(RepoCase):
+    config = EQUIVALENCE_CONFIG
+
+    def setUp(self):
+        super().setUp()
+        git(self.repo, "checkout", "-q", "main")
+        self.write("src/__init__.py", "")
+        self.write("src/calc.py", "def double(x):\n    return x * 2\n")
+        self.write("show.py", SHOW)
+        self.commit("feature")
+        git(self.repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+        git(self.repo, "checkout", "-q", "-b", "refactor")
+
+    def test_green_when_output_stays_the_same(self):
+        self.write("src/calc.py", "def double(x):\n    return x + x\n")
+        self.commit("refactor")
+        result = gate.run_gate(self.repo, "origin/main")
+        self.assertTrue(result["green"], result["report"])
+        self.assertIn("Gleichheitsprobe grün", result["report"])
+
+    def test_red_with_diff_when_output_changes(self):
+        self.write("src/calc.py", "def double(x):\n    return x * 3\n")
+        self.commit("broken refactor")
+        result = gate.run_gate(self.repo, "origin/main")
+        self.assertFalse(result["green"])
+        self.assertIn("Gleichheitsprobe rot", result["report"])
+        self.assertIn("-4 10", result["report"])
+        self.assertIn("+6 15", result["report"])
+        self.assertIn("Gleichheitsprobe rot", result["review_report"])
+
+    def test_compares_whole_change_against_merge_base(self):
+        self.write("src/calc.py", "def double(x):\n    return x * 3\n")
+        first = self.commit("slice 1 changes output")
+        self.write("src/other.py", "y = 1\n")
+        self.commit("slice 2")
+        result = gate.run_gate(self.repo, "origin/main", slice_base=first)
+        self.assertFalse(result["green"], result["report"])
+
+    def test_red_when_command_fails_on_new_state(self):
+        self.write("src/calc.py", "def double(x):\n    raise ValueError(x)\n")
+        self.commit("crash")
+        result = gate.run_gate(self.repo, "origin/main")
+        self.assertFalse(result["green"])
+        self.assertIn("auf neuem Stand nicht auswertbar", result["report"])
+
+    def test_red_when_command_fails_on_old_state(self):
+        git(self.repo, "checkout", "-q", "main")
+        self.write("show.py", "raise SystemExit(4)\n")
+        self.commit("broken show")
+        git(self.repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+        git(self.repo, "checkout", "-q", "-b", "w")
+        self.write("show.py", SHOW)
+        self.commit("fix show")
+        result = gate.run_gate(self.repo, "origin/main")
+        self.assertFalse(result["green"])
+        self.assertIn("auf altem Stand nicht auswertbar", result["report"])
+
+    def probe(self, command, old=None, new=None):
+        """Run only the probe, with show.txt committed as given on the old and the new state."""
+        if old is not None:
+            (self.repo / "show.txt").write_bytes(old)
+            self.commit("old output")
+            git(self.repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+            (self.repo / "show.txt").write_bytes(new)
+        self.write("marker", "x")
+        self.commit("new output")
+        return gate.equivalence(self.repo, "origin/main", {"equivalence": command}, 60)
+
+    def test_line_endings_and_undecodable_bytes_count(self):
+        for old, new, green in ((b"a\r\n", b"a\n", False), (b"\xff\n", b"\xfe\n", False), (b"\xff\r\n", b"\xff\r\n", True)):
+            with self.subTest(old=old, new=new):
+                ok, message, diff = self.probe("cat show.txt", old, new)
+                self.assertEqual(ok, green, message)
+                self.assertEqual(bool(diff), not green)
+                self.write("marker", repr(old))
+                self.commit("next")
+
+    def test_same_failure_on_both_states_is_red(self):
+        ok, message, _ = self.probe("echo gleich; exit 1")
+        self.assertFalse(ok)
+        self.assertIn("nicht auswertbar", message)
+
+    def test_command_cannot_change_the_work_tree(self):
+        self.write("src/calc.py", "uncommitted\n")
+        ok, message, _ = gate.equivalence(self.repo, "origin/main", {
+            "equivalence": "python3 show.py && echo kaputt > src/calc.py"}, 60)
+        self.assertTrue(ok, message)
+        self.assertEqual((self.repo / "src/calc.py").read_text(), "uncommitted\n")
+
+    def test_locked_worktree_is_removed(self):
+        ok, message, _ = self.probe('git worktree lock "$PWD" && echo gleich')
+        self.assertTrue(ok, message)
+        self.assertEqual(len(git(self.repo, "worktree", "list").splitlines()), 1)
+
+    def changed_behavior(self):
+        self.write("show2.py", "from src.calc import double\nprint(double(2))\n")
+        self.write(".gitignore", ".venv\n__pycache__\n")
+        self.commit("show2")
+        git(self.repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+        self.write("src/calc.py", "def double(x):\n    return x * 3\n")
+        self.commit("changed")
+
+    def test_variables_into_the_work_tree_do_not_hide_a_change(self):
+        self.changed_behavior()
+        link = self.repo.parent / "link"
+        link.symlink_to(self.repo)
+        for path in (self.repo / "src", link / "src", f"/opt/lib://opt/extra:{self.repo}/src"):
+            with self.subTest(path=path), mock.patch.dict(os.environ, PYTHONPATH=str(path)):
+                ok, message, _ = gate.equivalence(self.repo, "origin/main", {
+                    "equivalence": f"'{sys.executable}' -c 'import calc; print(calc.double(2))'"}, 60)
+                self.assertFalse(ok)
+                self.assertIn("nicht auswertbar", message)
+                ok, message, diff = gate.equivalence(self.repo, "origin/main", {
+                    "equivalence": f"PYTHONPATH=src '{sys.executable}' -c 'import calc; print(calc.double(2))'"}, 60)
+                self.assertFalse(ok)
+                self.assertIn("+6", diff)
+
+    def test_activated_environment_does_not_hide_a_change(self):
+        self.changed_behavior()
+        python = self.repo / ".venv/bin/python3"
+        python.parent.mkdir(parents=True)
+        # Like an editable install: this python always sees the sources of the work tree.
+        python.write_text(f"#!/bin/sh\ncd '{self.repo}' && exec '{sys.executable}' -\n")
+        python.chmod(0o755)
+        path = f"{python.parent}{os.pathsep}{os.environ['PATH']}"
+        with mock.patch.dict(os.environ, PATH=path, VIRTUAL_ENV=str(self.repo / ".venv")):
+            ok, message, _ = gate.equivalence(self.repo, "origin/main", {"equivalence": "python3 - < show2.py"}, 60)
+        self.assertFalse(ok)
+        self.assertIn("andere Ausgabe", message)
+
+    def test_command_cannot_change_installed_dependencies(self):
+        (self.repo / ".venv").mkdir()
+        (self.repo / ".venv/version").write_text("neu")
+        (self.repo / ".git/info/exclude").write_text(".venv\n")
+        ok, message, _ = self.probe("mkdir .venv && echo alt > .venv/version && echo gleich")
+        self.assertTrue(ok, message)
+        self.assertEqual((self.repo / ".venv/version").read_text(), "neu")
+
+    def test_probe_environment_is_small_and_fixed(self):
+        outside = self.repo.parent / "outside"
+        (outside / "bin").mkdir(parents=True)
+        (self.repo / ".venv").symlink_to(outside)
+        link = self.repo.parent / "link"
+        link.symlink_to(self.repo)
+        keep = ["/usr/bin", "node_modules/.bin", f"{self.repo}-other/bin"]
+        path = os.pathsep.join([f"{self.repo}/bin", keep[0], f"{link}/bin", keep[1], f"{outside}/bin", keep[2]])
+        with mock.patch.dict(os.environ, {"PATH": path, "HOME": "/h", "LC_ALL": "C", "HTTPS_PROXY": "p",
+                                          "CC": f"cc -I{self.repo}", "VIRTUAL_ENV": "/v", "GH_TOKEN": "t"}, clear=True):
+            env = gate.probe_env(self.repo)
+        self.assertEqual(env, {"PATH": os.pathsep.join(keep), "HOME": "/h", "LC_ALL": "C", "HTTPS_PROXY": "p"})
+
+    def test_skipped_with_behavior_change(self):
+        self.write("src/calc.py", "def double(x):\n    return x * 3\n")
+        self.write("tests/test_calc.py", "import sys\nsys.path.insert(0, '.')\n"
+                   "from src.calc import double\nassert double(2) == 6\n")
+        self.commit("intended change with test")
+        result = gate.run_gate(self.repo, "origin/main", behavior_change=True)
+        self.assertTrue(result["green"], result["report"])
+        self.assertNotIn("Gleichheitsprobe", result["report"])
+
+    def test_command_comes_from_base(self):
+        self.write(".fabrik/fabrik.yml", CONFIG + 'equivalence: "true"\n')
+        self.write("src/calc.py", "def double(x):\n    return x * 3\n")
+        self.commit("weaken probe")
+        result = gate.run_gate(self.repo, "origin/main")
+        self.assertFalse(result["green"])
+        self.assertIn("`python3 show.py`", result["report"])
+
+    def test_no_probe_without_command(self):
+        git(self.repo, "checkout", "-q", "main")
+        self.write(".fabrik/fabrik.yml", CONFIG)
+        self.commit("no probe")
+        git(self.repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+        git(self.repo, "checkout", "-q", "-b", "w")
+        self.write("src/calc.py", "def double(x):\n    return x * 3\n")
+        self.commit("change")
+        result = gate.run_gate(self.repo, "origin/main")
+        self.assertTrue(result["green"], result["report"])
+        self.assertNotIn("Gleichheitsprobe", result["report"])
 
 
 if __name__ == "__main__":
