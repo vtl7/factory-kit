@@ -140,6 +140,14 @@ class GuardedRunTest(GuardCase):
                 path.write_text(json.dumps(event) + "\n", encoding="utf-8")
                 self.assertEqual(codex_guard._usage_of(path)[1], expected)
 
+    def test_unicode_line_separator_in_quota_output(self):
+        for prefix in ("\"rate_limits\":", ""):
+            limits = '{"limit_name": "a\u2028b", "primary": {"used_percent": 7, "window_minutes": 300}}'
+            quota = usage.lib.parse_quota(f"{prefix}{limits}\nstand: 5")
+            with self.subTest(prefix=prefix):
+                self.assertEqual((quota["fenster_5h"]["prozent"], quota["quelle_stand"]), (7, 5.0))
+        self.assertIsNone(usage.lib.parse_quota("")["fenster_5h"])
+
     def test_unicode_line_separator_does_not_split_records(self):
         job = "Auftrag\u2028zwei"
         usage.log(self.repo, "lauf_ende", "codex", "frei", usage.lib.parse_quota(""),
