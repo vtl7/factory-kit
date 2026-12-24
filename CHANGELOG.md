@@ -10,10 +10,8 @@ Solange die Hauptnummer 0 ist, kann jede Nebenversion (0.x) Inkompatibles mitbri
 
 ### Hinzugefügt
 
-- Gleichheitsprobe im Gate: Ohne Verhaltensänderung führt das Gate den Befehl `equivalence` aus `.fabrik/fabrik.yml` auf der Merge-Base und auf dem neuen Stand aus, beide in frischen Worktrees ohne `node_modules` und `.venv`. Abhängigkeiten richtet der Befehl selbst ein. Endet er auf einem Stand nicht mit Exitcode 0 oder weicht die Ausgabe ab, ist das Gate rot und zeigt den Unterschied. Der Befehl kommt wie `check` aus dem Basiszweig. Ohne Eintrag ändert sich nichts.
 - Der Partner erhält beim Bauen und Prüfen keine Zugangsdaten aus der Umgebung (Tokens, Passwörter, Schlüssel, Anmeldedaten, SSH-Agent, Adressen mit eingebetteten Zugangsdaten). Ausnahmen nennt `umgebung_behalten` in `partner.yml`, ohne Eintrag `OPENAI_API_KEY` und `CODEX_API_KEY`. Bau und Prüfung nennen die entfernten Namen.
 - Skill `abnahme`: Ein Vorfall wird erst eingeordnet. Verify wird einmal wiederholt, Ship nie. Ein echter Vorfall bekommt Diagnose und genau einen vorgeschlagenen nächsten Schritt.
-- Skills `auftrag` und `bauen` kennen die Gleichheitsprobe als Beleg. Sie darf nicht mit `--behavior-change` umgangen werden.
 
 ## 0.5.2 – 2026-12-24
 

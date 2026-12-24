@@ -50,7 +50,6 @@ DEFAULTS = {
     "protected_paths": [],
     "ship": None,
     "verify": None,
-    "equivalence": None,
     "main_branch": "main",
     "timeout_s": 1800,
     "risk": {},
@@ -249,11 +248,11 @@ def partner_setting(partner, key, stage):
 # Zugangsdaten bleiben beim Kit, nicht beim Partner: Der Partner baut und prüft ohne
 # Tokens, Passwörter und Schlüssel aus der Umgebung. Nur 'umgebung_behalten' kommt durch.
 SECRET_ENV = re.compile(r"TOKEN(?:_|$)|SECRETS?(?:_|$)|PASSWORD|PASSWD|CREDENTIAL|(?:^|_)KEY$"
-                        r"|(?:^|_)AUTH(?:_|$)", re.I)
+                        r"|(?:^|_)AUTH(?:_|$)|API_?KEY|PASSPHRASE|_(?:PASS|PWD|PAT)$", re.I)
 SECRET_ENV_EXACT = {"SSH_AUTH_SOCK", "GIT_ASKPASS", "SSH_ASKPASS", "SUDO_ASKPASS"}
 # Zugangsdaten im Wert: vor dem @ einer Adresse oder als Parameter wie password=…
 SECRET_VALUE = re.compile(r"://[^/\s:@]*:[^/\s@]+@|https?://[^/\s@]+@"
-                          r"|(?:^|[?&;\s-])[\w.-]*(?:password|passwd|pwd|token|secret|credential|api_?key|access_?key"
+                          r"|(?:^|[?&;\s-])[\w.-]*(?:password|passwd|pwd|token|secret|credential|api_?key|access_?key|account_?key"
                           r"|signature|sig)\s*=\s*[^&;\s]", re.I)
 DEFAULT_ENV_KEEP = ("OPENAI_API_KEY", "CODEX_API_KEY")
 

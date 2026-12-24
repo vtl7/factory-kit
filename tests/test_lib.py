@@ -154,7 +154,6 @@ class TextTest(unittest.TestCase):
         self.assertIsNone(lib.label_stage(["bug"]))
 
 
-
 class PartnerEnvTest(unittest.TestCase):
     ENV = {"PATH": "/bin", "HOME": "/home/x", "GH_TOKEN": "t", "GITHUB_TOKEN": "t",
            "ANTHROPIC_API_KEY": "k", "OPENAI_API_KEY": "k", "DB_PASSWORD": "p",
@@ -172,11 +171,18 @@ class PartnerEnvTest(unittest.TestCase):
         self.assertEqual(sorted(env), ["GIT_AUTHOR_NAME", "HOME", "HTTPS_PROXY", "KEYBOARD",
                                        "MAX_THINKING_TOKENS", "MONKEY", "OPENAI_API_KEY", "PATH"])
 
+    def test_recognises_short_names(self):
+        secret = {name: "x" for name in ("MYSQL_PWD", "DB_PASS", "GITHUB_PAT", "SSH_PASSPHRASE", "APIKEY", "MY_API_KEYS")}
+        plain = {name: "/x" for name in ("PWD", "OLDPWD", "COMPASS", "PATH", "PATTERN", "GIT_PATH")}
+        kept, removed = lib.partner_env({"name": "p"}, {**secret, **plain})
+        self.assertEqual((sorted(kept), removed), (sorted(plain), sorted(secret)))
+
     def test_removes_addresses_with_credentials(self):
         env = {"DATABASE_URL": "postgres://app:geheim@example.com/x", "HTTPS_PROXY": "http://u:p@example.com:8080",
                "INDEX_URL": "https://wert@example.com/simple",
                "PG_URL": "postgresql://example.com/app?user=app&password=beispiel",
-               "PG_DSN": "host=example.com password=beispiel", "SIGNED": "https://example.com/f?X-Amz-Signature=ab", "HTTP_PROXY": "http://proxy.example.com:8080",
+               "PG_DSN": "host=example.com password=beispiel", "SIGNED": "https://example.com/f?X-Amz-Signature=ab",
+               "HTTP_PROXY": "http://proxy.example.com:8080",
                "REPO": "ssh://git@example.com/o/r", "PAGE": "https://example.com/a:b@c?design=1",
                "FLAGS": "--max-tokens=5 -Dkey=1"}
         kept, removed = lib.partner_env({"name": "p"}, env)

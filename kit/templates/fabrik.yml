@@ -11,13 +11,6 @@ test_cmd: __TEST_CMD__
 test_fail_codes: [1, 2]
 test_paths:
 __TEST_PATHS__
-# Gleichheitsprobe für Aufträge ohne Verhaltensänderung (Refactoring, Umbau, Migration).
-# Der Befehl läuft auf altem und neuem Stand, Exitcode 0 und gleiche Ausgabe sind Pflicht.
-# Er gibt nur aus, was gleich bleiben muss, etwa die Antworten auf feste Beispieleingaben,
-# ohne Zeitstempel, Zufallswerte oder absolute Pfade. Beide Läufe starten in frischen
-# Worktrees ohne node_modules und .venv. Braucht der Befehl Abhängigkeiten, richtet er sie selbst
-# ein, etwa "uv run python show.py" oder "npm ci --silent >&2 && node show.js". Leer lassen, wenn es keinen solchen Befehl gibt.
-equivalence: ""
 # Pfade, die eine Änderung nicht anfassen darf (Gate wird rot). Neue Dateien sind erlaubt.
 protected_paths: []
 # Auslieferung und Prüfung danach. Leer lassen, wenn es sie nicht gibt.
