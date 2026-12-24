@@ -248,12 +248,12 @@ def partner_setting(partner, key, stage):
 # Zugangsdaten bleiben beim Kit, nicht beim Partner: Der Partner baut und prüft ohne
 # Tokens, Passwörter und Schlüssel aus der Umgebung. Nur 'umgebung_behalten' kommt durch.
 SECRET_ENV = re.compile(r"TOKEN(?:_|$)|SECRETS?(?:_|$)|PASSWORD|PASSWD|CREDENTIAL|(?:^|_)KEY$"
-                        r"|(?:^|_)AUTH(?:_|$)|API_?KEY|PASSPHRASE|_(?:PASS|PWD|PAT)$", re.I)
+                        r"|(?:^|_)AUTH(?:_|$)|AUTHORIZATION|PRIVATE_?KEY|API_?KEY|PASSPHRASE|_(?:PASS|PWD|PAT)$", re.I)
 SECRET_ENV_EXACT = {"SSH_AUTH_SOCK", "GIT_ASKPASS", "SSH_ASKPASS", "SUDO_ASKPASS"}
-# Zugangsdaten im Wert: vor dem @ einer Adresse oder als Parameter wie password=…
+# Zugangsdaten im Wert: vor dem @ einer Adresse, als Parameter wie password=…, als Kopfzeile oder Schlüssel
 SECRET_VALUE = re.compile(r"://[^/\s:@]*:[^/\s@]+@|https?://[^/\s@]+@"
                           r"|(?:^|[?&;\s-])[\w.-]*(?:password|passwd|pwd|token|secret|credential|api_?key|access_?key|account_?key"
-                          r"|signature|sig)\s*=\s*[^&;\s]|authorization\s*:", re.I)
+                          r"|signature|sig)\s*=\s*[^&;\s]|authorization\s*:|^\s*bearer\s+\S|BEGIN [A-Z ]*PRIVATE KEY", re.I)
 DEFAULT_ENV_KEEP = ("OPENAI_API_KEY", "CODEX_API_KEY")
 
 
@@ -265,40 +265,53 @@ def partner_env(partner, environ=None):
         keep = list(DEFAULT_ENV_KEEP)
     if not isinstance(keep, list) or not all(isinstance(k, str) for k in keep):
         raise FabrikError(f"Für Partner {partner.get('name')}: 'umgebung_behalten' muss eine Liste von Namen sein.")
-    removed = _drop_git_config_secrets(environ, keep)
+    settings, removed = _filter_git_config(environ, keep)
     for name, value in list(environ.items()):
-        # A proxy address may carry a login without a scheme in front.
         if name not in keep and (name.upper() in SECRET_ENV_EXACT or SECRET_ENV.search(name)
-                                 or SECRET_VALUE.search(value)
-                                 or name.upper().endswith("_PROXY") and "@" in value):
+                                 or _secret_value(name, value)):
             del environ[name]
             removed.append(name)
+    environ.update(settings)  # already filtered as pairs, under their new numbers
     return environ, sorted(removed)
 
 
-def _drop_git_config_secrets(environ, keep):
-    """Drop git settings with credentials as whole pairs: git fails on a gap in the numbering."""
+def _secret_value(name, value):
+    """True if a value carries credentials. name is an environment variable or a git setting."""
+    name = name.lower()
+    if name == "git_config_parameters":  # settings from 'git -c', all in one value
+        return bool(SECRET_VALUE.search(value) or re.search(r"extraheader|proxy[^\s@]*@", value, re.I))
+    # A proxy address may carry a login without a scheme in front. A git header is there to log in.
+    return bool(SECRET_VALUE.search(value) or name.endswith(("_proxy", ".proxy")) and "@" in value
+                or name.endswith(".extraheader") and value)
+
+
+def _filter_git_config(environ, keep):
+    """Take the numbered git settings out of environ and return those without credentials.
+
+    They are dropped as whole pairs and renumbered: git fails on a gap in the numbering.
+    """
     count = environ.get("GIT_CONFIG_COUNT", "")
     if not count.isdecimal():
-        return []
-    pairs, removed = [], []
+        return {}, []
+    pairs = []
     for index in range(int(count)):
         names = (f"GIT_CONFIG_KEY_{index}", f"GIT_CONFIG_VALUE_{index}")
         if not all(name in environ for name in names):
-            return []  # git already rejects this environment
+            return {}, []  # git already rejects this environment
         pairs.append((names, [environ[name] for name in names]))
-    kept = []
-    for names, values in pairs:
-        if any(SECRET_VALUE.search(value) for value in values) and not set(names) & set(keep):
+    kept, removed = [], []
+    for names, (key, value) in pairs:
+        secret = SECRET_VALUE.search(key) or _secret_value(key, value)
+        if secret and not set(names) & set(keep):
             removed.append(names[1])
         else:
-            kept.append(values)
+            kept.append((key, value))
         for name in names:
             del environ[name]
+    settings = {"GIT_CONFIG_COUNT": str(len(kept))}
     for index, (key, value) in enumerate(kept):
-        environ[f"GIT_CONFIG_KEY_{index}"], environ[f"GIT_CONFIG_VALUE_{index}"] = key, value
-    environ["GIT_CONFIG_COUNT"] = str(len(kept))
-    return removed
+        settings[f"GIT_CONFIG_KEY_{index}"], settings[f"GIT_CONFIG_VALUE_{index}"] = key, value
+    return settings, removed
 
 
 def partner_command(partner, role, stage):
