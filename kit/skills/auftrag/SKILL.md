@@ -36,7 +36,7 @@ Du bist der Leitstand. Du klärst, schreibst das Auftragsblatt und legst Issues 
 ## Größe L
 
 8. Bei L erarbeitet ein frischer Claude-Subagent mit `opus` das Design. Gib ihm zuerst die Fragen an den Code.
-9. Lass das Design mit `python3 .claude/fabrik/review.py design < design.md` tief gegenprüfen. Hänge bei einem bestehenden Issue `--issue N` an. Bei Exitcode 14 hinterlasse die Übergabe mit Reset-Zeit und halte an. Bei Exitcode 3 prüft ein frischer Claude-Subagent mit `opus`, sofern sein Kontingent frei ist.
+9. Lass das Design mit `python3 .claude/fabrik/review.py design < design.md` tief gegenprüfen. Hänge bei einem bestehenden Issue `--issue N` an, sonst `--auftrag <Name>`. Bei Exitcode 14 hinterlasse die Übergabe mit Reset-Zeit und halte an. Bei Exitcode 3 prüft ein frischer Claude-Subagent mit `opus`, sofern sein Kontingent frei ist.
 10. Zeige dem Product Owner höchstens 15 Zeilen in Alltagssprache. Er gibt frei, sonst kein Bau.
 
 ## Schnitt und Issues

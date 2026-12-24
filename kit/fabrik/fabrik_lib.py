@@ -7,6 +7,7 @@ Standard library only, Python 3.9+. Every script in this folder imports this mod
 """
 
 import argparse
+import hashlib
 import json
 import math
 import os
@@ -17,6 +18,7 @@ import subprocess
 import time
 from datetime import datetime
 from pathlib import Path
+from urllib.parse import quote
 
 CONFIG_PATH = ".fabrik/fabrik.yml"
 STAGES = ("T0", "T1", "T2", "T3")
@@ -37,6 +39,7 @@ LABEL_WAITING = "Wartet auf dich"
 LABEL_STUCK = "Festgefahren"
 LABEL_INCIDENT = "Vorfall"
 MAX_ROUNDS = 3
+COMMENT_URL = re.compile(r"https?://([^/]+)/([^/]+/[^/]+)/(?:pull|issues)/")
 
 DEFAULTS = {
     "check": None,
@@ -541,7 +544,7 @@ def pr_info(ref=None, repo=None, cwd=None, fields=PR_FIELDS):
         "base_sha": data.get("baseRefOid"),
         "labels": [label.get("name", "") for label in data.get("labels") or []],
         "files": [f.get("path", "") for f in data.get("files") or []],
-        "comments": [c.get("body", "") for c in data.get("comments") or []],
+        "comments": trusted_bodies(data.get("comments"), cwd=cwd),
         "checks": data.get("statusCheckRollup") or [],
         "body": data.get("body") or "",
         "state": data.get("state", ""),
@@ -550,7 +553,45 @@ def pr_info(ref=None, repo=None, cwd=None, fields=PR_FIELDS):
 
 def issue_comments(number, cwd=None):
     data = gh_json(["issue", "view", str(number), "--json", "comments"], cwd=cwd) or {}
-    return [c.get("body", "") for c in data.get("comments") or []]
+    return trusted_bodies(data.get("comments"), cwd=cwd)
+
+
+def can_write(comment, cwd=None):
+    """Whether the author of this comment may write to its repo. Unknown authors may not."""
+    login = (comment.get("author") or {}).get("login") or ""
+    if login in ("", "github-actions", "github-actions[bot]"):
+        return False  # a workflow run is no reviewer, whatever its token may do
+    if comment.get("authorAssociation") == "OWNER":
+        return True
+    # The other associations do not tell read from write access, so ask for the permission.
+    where = COMMENT_URL.match(comment.get("url") or "")
+    host, repo = (["--hostname", where.group(1)], where.group(2)) if where else ([], "{owner}/{repo}")
+    code, out, err = run(["gh", "api", *host, f"repos/{repo}/collaborators/{quote(login, safe='')}/permission"],
+                         cwd=cwd)
+    if code != 0:
+        if "HTTP 404" in err:
+            return False  # not a user, for example a GitHub App
+        raise FabrikError(f"Schreibrecht von {login} nicht lesbar: {err.strip() or out.strip()}")
+    return json.loads(out).get("permission") in ("admin", "write")
+
+
+def trusted_bodies(comments, cwd=None):
+    """Comment texts without markers from accounts that cannot write to the repo.
+
+    Anyone may comment on a public repo. A verdict, reset or escalation marker counts only
+    from someone who could merge anyway. Comments without a marker pass through unchecked.
+    """
+    allowed, bodies = {}, []
+    for comment in comments or []:
+        body = comment.get("body") or ""
+        if any(_markers([body], mark) for mark in (VERDICT_MARK, RESET_MARK, DEEP_MARK)):
+            login = (comment.get("author") or {}).get("login")
+            if login not in allowed:
+                allowed[login] = can_write(comment, cwd=cwd)
+            if not allowed[login]:
+                continue
+        bodies.append(body)
+    return bodies
 
 
 def _markers(bodies, mark):
@@ -588,6 +629,40 @@ def final_verdict_for(bodies, sha):
     if isinstance(scope, str) and re.fullmatch(r"0*([1-9][0-9]*)/0*\1", scope):
         return verdict
     return None
+
+
+def resolve_issue(explicit_issue, body):
+    if explicit_issue:
+        return explicit_issue
+    refs = referenced_issues(body)
+    return refs[0] if refs else None
+
+
+def order_sheet(issue, cwd=None, repo=None):
+    args = ["issue", "view", str(issue), "--json", "title,body"] + (["-R", repo] if repo else [])
+    data = gh_json(args, cwd=cwd) or {}
+    return data.get("title") or "", data.get("body") or ""
+
+
+def basis_hash(sheet, pr_body):
+    """Hash of what the PR is reviewed against: the order sheet, or the PR text without one."""
+    content = json.dumps(sheet if sheet is not None else ["PR-Text", pr_body or ""], ensure_ascii=False)
+    return hashlib.sha256(content.encode("utf-8")).hexdigest()[:16]
+
+
+def basis_changed(verdict, pr_body, cwd=None, repo=None):
+    """Whether the order sheet, the PR text or the linked issue differs from this verdict's.
+
+    Verdicts of older kits carry no hash. They stay bound to their commit only. The PR
+    text must name the reviewed issue, also if it was given with --issue.
+    """
+    if verdict.get("blatt") is None:
+        return False
+    issue = verdict.get("issue")
+    if issue != resolve_issue(None, pr_body):
+        return True
+    sheet = order_sheet(issue, cwd=cwd, repo=repo) if issue else None
+    return basis_hash(sheet, pr_body) != verdict["blatt"]
 
 
 def rounds_used(bodies):

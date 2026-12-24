@@ -10,18 +10,53 @@ Solange die Hauptnummer 0 ist, kann jede Nebenversion (0.x) Inkompatibles mitbri
 
 ### Hinzugefügt
 
-- Tests gegen Zugangsdaten in eingecheckten Dateien und Commit-Texten sowie gegen andere als noreply-Adressen in Autor, Committer und Trailern. Die CI holt dafür die volle Historie.
-- PR-Vorlage mit Prüfliste zur Diskretion.
 - Gleichheitsprobe im Gate: Ohne Verhaltensänderung führt das Gate den Befehl `equivalence` aus `.fabrik/fabrik.yml` auf der Merge-Base und auf dem neuen Stand aus. Weichen Exitcode oder Ausgabe ab, ist das Gate rot und zeigt den Unterschied. Der Befehl kommt wie `check` aus dem Basiszweig. Ohne Eintrag ändert sich nichts.
 - Der Partner erhält beim Bauen und Prüfen keine Zugangsdaten aus der Umgebung (Tokens, Passwörter, Schlüssel, Anmeldedaten, SSH-Agent). Ausnahmen nennt `umgebung_behalten` in `partner.yml`, ohne Eintrag `OPENAI_API_KEY` und `CODEX_API_KEY`. `build.py start` nennt die entfernten Namen.
 - Skill `abnahme`: Ein Vorfall wird erst eingeordnet. Verify wird einmal wiederholt, Ship nie. Ein echter Vorfall bekommt Diagnose und genau einen vorgeschlagenen nächsten Schritt.
 - Skills `auftrag` und `bauen` kennen die Gleichheitsprobe als Beleg. Sie darf nicht mit `--behavior-change` umgangen werden.
+
+## 0.5.1 – 2026-12-23
+
+### Behoben
+
+- Ein `APPROVE` gilt nicht mehr für den Merge, wenn sich danach das Auftragsblatt, das verknüpfte Issue oder, ohne Issue, der PR-Text ändert. Der Stufen-Hook sperrt, und `review.py` lässt für denselben Commit eine neue Prüfung zu.
+- Ein Prüflauf mit Unteragent wird auch dann verworfen, wenn nur dessen Sitzungsdatei vorliegt und die der Hauptsitzung fehlt.
+- Sucht der Prüfer nur nach dem Namen des Werkzeugs für Unteragenten, wird sein Lauf nicht mehr verworfen.
+- Wurde mit `--issue` geprüft, sperrt der Stufen-Hook den Merge, bis der PR-Text genau dieses Issue nennt (`Refs #N`). Eine neue Prüfung ist dafür nicht nötig. Das gilt auch für offene PRs mit einem Urteil aus 0.5.0.
+
+## 0.5.0 – 2026-12-23
+
+### Prüfläufe begrenzt
+
+- Prüfläufe mit Codex starten ohne Skills, Unteragenten, Apps und Plugins. Startet doch ein Unteragent oder fehlt die Sitzungsdatei, wird das Urteil verworfen.
+- Obergrenzen je Prüfung (600.000 Token und 8 Punkte des 5-Stunden-Fensters, Stufe tief 1.000.000 und 18) und je Auftrag (40 Punkte), änderbar unter `grenzen` in der Partnerdatei. Sie brechen einen laufenden Lauf ab; ein bereits fertiger zählt mit Warnung.
+- `review.py design` braucht ohne `--issue` die Angabe `--auftrag`.
+- Partnerprüfungen eines Rechners laufen nacheinander.
+- Jeder Lauf steht mit Token, Punkten und Sitzungszahl im Nutzungsprotokoll.
+- `review.py frei` prüft ohne PR, mit drei Runden je Name; Folgerunden sehen nur die neuen Commits.
+
+### Hinzugefügt
+
+- Tests gegen Zugangsdaten in eingecheckten Dateien und Commit-Texten sowie gegen andere als noreply-Adressen in Autor, Committer und Trailern. Die CI holt dafür die volle Historie.
+- PR-Vorlage mit Prüfliste zur Diskretion.
 
 ### Geändert
 
 - Diskretion geht in den Arbeitsregeln (`AGENTS.md`) allem anderen vor, auch dem Funktionsstopp.
 - Vorgänger sind eingestellt. Entwickelt wird nur noch in diesem öffentlichen Repo.
 - `known_limits.md` ohne Verweise auf Issues eines nicht öffentlichen Repos.
+- Klarstellung im `AGENTS.md`-Block, in `pruefen` und im Konzept: `CHANGES` oder `ESCALATE` führt nie zum Merge. Merge und Ship nur aus Sitzungen, die im Projekt-Repo gestartet sind, weil der Stufen-Hook nur dort wirkt.
+- `known_limits.md` nennt drei Grenzen beim Eintragen eines Urteils.
+
+### Behoben
+
+- `review.py` trägt kein Urteil mehr ein, wenn sich das Auftragsblatt oder, ohne Auftragsblatt, der PR-Text während der Prüfung geändert hat.
+- Ohne Auftragsblatt führt ein geänderter PR-Text in der Folgerunde zur Gesamtprüfung.
+- Passen die Funde der Vorrunde nicht vollständig in den Prompt, folgt eine Gesamtprüfung statt einer gekürzten Fundliste.
+
+### Sicherheit
+
+- Prüfurteile, zurückgesetzte Runden und Eskalationen zählen nur noch von Konten mit Schreibrecht im Repo. Bisher galt jeder Kommentar mit passendem Marker, in einem öffentlichen Repo also auch der eines fremden Kontos. Betroffen sind alle Versionen bis 0.4.0. Wer das Kit in einem öffentlichen Repo nutzt, sollte `fabrik init` neu ausführen.
 
 ## 0.4.0 – 2026-11-27
 

@@ -31,7 +31,7 @@ Die Fabrik scheiterte selten am Produktcode, sondern an ihren eigenen Übergaben
 
 - **Belegvertrag vor dem Bau:** Jedes Kriterium nennt vorab einen Beleg, den es wirklich gibt. Unerreichbares wird gestrichen, abgetrennt oder als „Abnahme durch den Product Owner“ markiert. Fehlt später ein Beleg, ist das ein Hinweis im Bericht, keine Sperre.
 - **Keine Formprüfung von Modelltext:** Skripte prüfen nur, was Code und Tests zeigen. ADRs nur bei einer bleibenden Wahl.
-- **Drei Runden je Auftrag, auch über Neustarts:** Gezählt wird jedes Urteil `CHANGES` oder `ESCALATE` am Issue. Nach der dritten Runde heißt der Auftrag „Festgefahren“: genau eine fachliche Frage an den Product Owner, Diagnose in höchstens 30 Zeilen. Zurückgesetzt wird nur mit neuer Voraussetzung. Ohne neuen Diff gibt es keine neue Prüfung.
+- **Drei Runden je Auftrag, auch über Neustarts:** Gezählt wird jedes Urteil `CHANGES` oder `ESCALATE` am Issue. Nach der dritten Runde heißt der Auftrag „Festgefahren“: genau eine fachliche Frage an den Product Owner, Diagnose in höchstens 30 Zeilen. Zurückgesetzt wird nur mit neuer Voraussetzung. `CHANGES` oder `ESCALATE` führt nie zum Merge, auch nicht auf Wunsch des Product Owners. Behebbare Funde werden im selben Auftrag korrigiert und mit neuem Commit neu geprüft. Ist der Auftrag festgefahren, ändert ihn der Product Owner oder verwirft den PR. Ohne neuen Diff gibt es keine neue Prüfung.
 - **Issue erst nach Abnahme schließen.** Hält eine Sitzung an, schreibt sie einen Übergabe-Kommentar: Commit, PR, letzter Beleg, genau nächster Schritt.
 - **Vorfall heißt Fehler:** Erwartetes Warten auf den Product Owner ist Status, kein Vorfall.
 - **Erst einordnen, dann melden:** Vor einem Vorfall wird Verify einmal wiederholt, Ship nie. Ist es dann grün, ist es Rauschen und nur ein Hinweis. Sonst nennt das Vorfall-Issue Diagnose und genau einen vorgeschlagenen nächsten Schritt. Der Product Owner soll eine fertige Entscheidung vorfinden, keinen roten Lauf.
@@ -43,7 +43,7 @@ Die Fabrik scheiterte selten am Produktcode, sondern an ihren eigenen Übergaben
 - **Partnerkontingent.** Ab 90 % Verbrauch im 5-Stunden-Fenster wartet der Auftrag bis zum Reset. Nur mit `Dringend` darf Claude übernehmen. Für den Partner gibt es weder Wochenbremse noch Reserve.
 - **Claude-Kontingent.** Claude startet unter 70 % Wochenverbrauch. 30 Prozentpunkte bleiben für den Product Owner. Ab 25 % Verbrauch darf dieser höchstens 10 Prozentpunkte über dem verstrichenen Wochenanteil liegen. Das gilt auch nachts.
 - **Nutzung.** Das lokale JSONL-Protokoll erfasst Partnerläufe, Bremsen und Kontingentstände für ein späteres Steuerungsmodell. Die Messwerte aus dem Nutzungskonzept der Fabrik gelten vorerst als Schätzung für die 6.2-Reihe und werden bei Gelegenheit nachgemessen.
-- **Prüfaufträge.** Folgerunden nach CHANGES oder ESCALATE prüfen bei passender Commit-Historie nur die Änderungen seit der Vorrunde, mit der Dateiliste des Gesamtdiffs und den bisherigen Funden. Die Gate-Ausgabe bleibt kompakt, und Kriteriensätze bleiben Pflicht.
+- **Prüfaufträge.** Folgerunden nach CHANGES oder ESCALATE prüfen bei passender Commit-Historie nur die Änderungen seit der Vorrunde, mit der Dateiliste des Gesamtdiffs und den bisherigen Funden. Hat sich die Prüfgrundlage geändert (Auftragsblatt, ohne Auftragsblatt der PR-Text) oder passen die Funde nicht vollständig in den Prompt, folgt eine Gesamtprüfung. Die Gate-Ausgabe bleibt kompakt, und Kriteriensätze bleiben Pflicht.
 
 ## Risikostufen
 
@@ -56,7 +56,7 @@ Das Risiko-Skript stuft nach Pfaden ein. Die Kategorien stehen im Kit, ein Proje
 | T2 | Migration, neue Abhängigkeit, CI und Deploy, Kit-Dateien | eine Rückfrage |
 | T3 | Auth und Secrets, Zahlungen, Rechte, Löschen sensibler Daten | immer eine Rückfrage |
 
-Der Stufen-Hook (PreToolUse auf Bash) zielt auf `gh pr merge`, den Merge über die API, `git push` nach `main` und den Ship-Befehl aus `.fabrik/fabrik.yml`. Ohne Prüfurteil sperrt er auf jeder Stufe. Nachts kann niemand bestätigen, eine Rückfrage wird dann abgelehnt und der Lauf macht mit dem nächsten Issue weiter.
+Der Stufen-Hook (PreToolUse auf Bash) zielt auf `gh pr merge`, den Merge über die API, `git push` nach `main` und den Ship-Befehl aus `.fabrik/fabrik.yml`. Ohne Prüfurteil sperrt er auf jeder Stufe, ebenso bei `CHANGES` und `ESCALATE`. Er wirkt nur in Sitzungen, die im Projekt-Repo gestartet sind. Nachts kann niemand bestätigen, eine Rückfrage wird dann abgelehnt und der Lauf macht mit dem nächsten Issue weiter.
 
 ## Ergebnisse der Proben (18. November, privates Wegwerf-Repo)
 
@@ -83,6 +83,7 @@ Der Stufen-Hook (PreToolUse auf Bash) zielt auf `gh pr merge`, den Merge über d
 5. **Einkopieren statt Plugin:** Skills und Hooks liegen im Projekt-Repo, damit sie lokal, in geplanten Aufgaben und in der Cloud laden.
 6. **Nachtschicht startet je Repo einen kopflosen Lauf** im Repo-Ordner, weil eine geplante Aufgabe im Ordner läuft, in dem sie angelegt wurde. In der ersten Woche endet sie am PR.
 7. **Partner austauschbar:** ein Eintrag je Rechner mit Befehlen und Modellstufen. Codex baut vorrangig. Hat der Partner mitgebaut, prüft ein frischer Claude-Subagent. Ohne eingerichteten Partner übernimmt Claude nach den eigenen Kontingentregeln. PR und Issue erhalten `Prüfung: Claude allein`, wenn Claude prüft und mindestens einen Commit selbst gebaut hat.
+8. **Prüfläufe sind begrenzt:** Der Partner prüft ohne Skills, Unteragenten, Apps und Plugins, nacheinander, mit Obergrenzen je Prüfung und je Auftrag. Ein Lauf, der das verletzt, gibt kein Urteil ab.
 
 ## Was schwächer ist als in der eigenständigen Fabrik
 
