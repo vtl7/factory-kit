@@ -292,8 +292,8 @@ def read_quota(command, root):
 def parse_quota(output, now=None):
     now = time.time() if now is None else now
     quota = {"fenster_5h": None, "woche": None, "quelle_stand": None}
-    lines = output.strip().splitlines()
-    if not lines:
+    lines = output.strip().split("\n")  # not splitlines(): it also breaks at U+2028 inside a string
+    if not lines[0]:
         return quota
     decoder = json.JSONDecoder()
     try:
@@ -502,7 +502,7 @@ def repo_root(start=None):
 
 # --- Pull requests, verdicts, gate state --------------------------------------------
 
-PR_FIELDS = "number,headRefOid,headRefName,baseRefName,labels,files,comments,statusCheckRollup,body,state"
+PR_FIELDS = "number,headRefOid,headRefName,baseRefName,labels,files,comments,statusCheckRollup,body,state,url"
 
 
 def pr_info(ref=None, repo=None, cwd=None, fields=PR_FIELDS):
@@ -523,7 +523,14 @@ def pr_info(ref=None, repo=None, cwd=None, fields=PR_FIELDS):
         "checks": data.get("statusCheckRollup") or [],
         "body": data.get("body") or "",
         "state": data.get("state", ""),
+        "repo": repo_of(data.get("url")),
     }
+
+
+def repo_of(pr_url):
+    """HOST/OWNER/REPO of a PR address, as gh takes it with -R."""
+    match = re.match(r"https?://([^/]+/[^/]+/[^/]+)/pull/\d+", pr_url or "")
+    return match[1] if match else None
 
 
 def issue_comments(number, cwd=None):

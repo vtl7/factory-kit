@@ -170,10 +170,10 @@ def _usage_of(path):
         if payload.get("type") != "token_count":
             continue
         total = (payload.get("info") or {}).get("total_token_usage") or total
-        window = (payload.get("rate_limits") or {}).get("primary") or {}
-        if type(window.get("used_percent")) in (int, float):
-            reset = window.get("resets_at")
-            readings.append((window["used_percent"], reset if type(reset) in (int, float) else None))
+        # Same choice of the 5 hour window as for the start value. now=0: keep readings of past windows.
+        window = lib.parse_quota(json.dumps(payload.get("rate_limits")), now=0)["fenster_5h"]
+        if window:
+            readings.append((window["prozent"], window["reset"]))
     return total, readings, spawned
 
 
@@ -238,7 +238,7 @@ def points(report, start, started):
 
 def _events(out):
     thread_id, answer, errors = None, "", []
-    for line in out.splitlines():
+    for line in out.split("\n"):  # not splitlines(): it also breaks at U+2028 inside a string
         try:
             event = json.loads(line)
         except ValueError:

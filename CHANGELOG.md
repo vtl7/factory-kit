@@ -8,6 +8,16 @@ Solange die Hauptnummer 0 ist, kann jede Nebenversion (0.x) Inkompatibles mitbri
 
 ## Unveröffentlicht
 
+## 0.5.2 – 2026-12-24
+
+### Behoben
+
+- Ohne Issue erhält der Prüfer den ganzen PR-Text statt der ersten 3.000 Zeichen, denn dieser Text ist dann die Prüfgrundlage.
+- Der Stufen-Hook liest das Auftragsblatt immer aus dem Repo des PR, auch wenn der PR als Adresse eines anderen Repos angegeben ist.
+- Die Obergrenze je Prüfung misst das 5-Stunden-Fenster anhand seiner Dauer, so wie der Startwert.
+- Ein Zeilentrenner wie U+2028 im Auftragsnamen oder in der Antwort des Prüfers zerlegt den Datensatz nicht mehr. Der Verbrauch zählt damit zum Budget.
+- Der Prüfer erhält die bekannten Grenzen vollständig. Seit 0.5.0 war die Liste länger als der dafür vorgesehene Platz.
+
 ## 0.5.1 – 2026-12-23
 
 ### Behoben
