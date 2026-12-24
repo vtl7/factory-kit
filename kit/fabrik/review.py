@@ -757,13 +757,16 @@ def cmd_free(root, name, stage):
     if lib.git(["status", "--porcelain"], cwd=root).strip():
         print("Nicht committete Änderungen. Erst committen, damit die nächste Runde nur das Neue prüft.")
         return ERROR
+    prompt = sys.stdin.read(MAX_DESIGN_CHARS)
+    order = hashlib.sha256(prompt.encode("utf-8")).hexdigest()[:16]
+    # A changed order can concern earlier changes: check everything, not only the new commits.
+    same_order = order == state.get("auftrag")
     head = lib.git(["rev-parse", "HEAD"], cwd=root).strip()
-    if head == state.get("sha"):
+    if same_order and head == state.get("sha"):
         print(f"Kein neuer Commit seit der letzten Runde ({head[:7]}). Keine neue Prüfung.")
         return NO_NEW_DIFF
-    prompt = sys.stdin.read(MAX_DESIGN_CHARS)
     previous = state.get("sha")
-    if previous and len(state["antwort"]) <= MAX_FINDINGS_CHARS:
+    if same_order and previous and len(state["antwort"]) <= MAX_FINDINGS_CHARS:
         code, _, _ = lib.run(["git", "merge-base", "--is-ancestor", previous, head], cwd=root)
         if code == 0:
             prompt = (f"Folgerunde. Prüfe nur die Änderung seit der letzten Runde (git diff {previous}..{head}) "
@@ -798,7 +801,7 @@ def cmd_free(root, name, stage):
             return blocked
         print(f"Prüfung fehlgeschlagen (Exitcode {code}): {err.strip()[-500:]}")
         return ERROR
-    save({"sha": head, "antwort": out})
+    save({"sha": head, "antwort": out, "auftrag": order})
     print(out)
     return 0
 
@@ -993,7 +996,9 @@ def main(argv=None):
             with usage.review_slot():
                 return cmd_free(root, args.auftrag, "tief" if args.tief else "standard")
         if args.cmd == "reset":
-            return cmd_reset(root, args.issue, args.reason)
+            # A running review must finish first: its round and points belong before the reset.
+            with usage.review_slot():
+                return cmd_reset(root, args.issue, args.reason)
         if args.cmd == "run":
             # Kontext erst in der Sperre lesen, sonst zählt er die Runde der Prüfung davor nicht.
             with usage.review_slot():
