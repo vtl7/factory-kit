@@ -238,17 +238,31 @@ class GuardedRunTest(GuardCase):
         self.assertEqual(usage.spent_points(self.repo, "#3"), 0)
 
     def test_reset_waits_for_a_running_review(self):
-        reset = threading.Thread(target=self.call, args=("reset", "--issue", "3", "--reason", "neu"))
-        with usage.review_slot():
-            reset.start()
-            reset.join(0.5)
-            self.assertTrue(reset.is_alive())
-            self.assertFalse(self.fake.called("issue", "comment"))
-            usage.log(self.repo, "lauf_ende", "codex", "pruefen", usage.lib.parse_quota(""),
-                      extra={"auftrag": "#3", "punkte": 7})
-        reset.join(20)
-        self.assertFalse(reset.is_alive())
+        waiting, codes, flock = threading.Event(), [], fcntl.flock
+        reset = threading.Thread(target=lambda: codes.append(
+            self.call("reset", "--issue", "3", "--reason", "neu")[0]))
+
+        def observed(lock, operation):
+            if threading.current_thread() is reset and operation == fcntl.LOCK_EX:
+                waiting.set()  # the first try failed, now it blocks until the review is done
+            return flock(lock, operation)
+
+        def resets():
+            return [e for e in self.usage() if e["ereignis"] == "zuruecksetzen"]
+
+        with mock.patch.object(fcntl, "flock", observed):
+            with usage.review_slot():
+                usage.log(self.repo, "lauf_start", "codex", "pruefen", usage.lib.parse_quota(""))
+                reset.start()
+                self.assertTrue(waiting.wait(10), "reset nimmt die Sperre nicht")
+                self.assertFalse(self.fake.called("issue", "comment"))
+                self.assertEqual(resets(), [])
+                usage.log(self.repo, "lauf_ende", "codex", "pruefen", usage.lib.parse_quota(""),
+                          extra={"auftrag": "#3", "punkte": 7})
+            reset.join(20)
+        self.assertEqual(codes, [0])
         self.assertTrue(self.fake.called("issue", "comment"))
+        self.assertEqual(len(resets()), 1)
         self.assertEqual(usage.spent_points(self.repo, "#3"), 0)
 
     def test_brake_reads_session_files_without_kit_script(self):
