@@ -254,6 +254,9 @@ SECRET_ENV_EXACT = {"SSH_AUTH_SOCK", "GIT_ASKPASS", "SSH_ASKPASS", "SUDO_ASKPASS
 SECRET_VALUE = re.compile(r"://[^/\s:@]*:[^/\s@]+@|https?://[^/\s@]+@"
                           r"|(?:^|[?&;\s-])[\w.-]*(?:password|passwd|pwd|token|secret|credential|api_?key|access_?key|account_?key"
                           r"|signature|sig)\s*=\s*[^&;\s]|authorization\s*:|^\s*bearer\s+\S|BEGIN [A-Z ]*PRIVATE KEY", re.I)
+# Git-Einstellungen aus der Umgebung können Anmeldungen in vielen Formen enthalten und bleiben ganz weg.
+# GIT_CONFIG_GLOBAL und GIT_CONFIG_SYSTEM nennen nur eine Datei und bleiben.
+GIT_SETTING_ENV = re.compile(r"GIT_CONFIG_(?:COUNT|PARAMETERS|KEY_\d+|VALUE_\d+)$")
 DEFAULT_ENV_KEEP = ("OPENAI_API_KEY", "CODEX_API_KEY")
 
 
@@ -265,53 +268,18 @@ def partner_env(partner, environ=None):
         keep = list(DEFAULT_ENV_KEEP)
     if not isinstance(keep, list) or not all(isinstance(k, str) for k in keep):
         raise FabrikError(f"Für Partner {partner.get('name')}: 'umgebung_behalten' muss eine Liste von Namen sein.")
-    settings, removed = _filter_git_config(environ, keep)
-    for name, value in list(environ.items()):
+    removed = []
+    for name, value in environ.items():
+        # A proxy address may carry a login without a scheme in front.
         if name not in keep and (name.upper() in SECRET_ENV_EXACT or SECRET_ENV.search(name)
-                                 or _secret_value(name, value)):
-            del environ[name]
+                                 or GIT_SETTING_ENV.match(name) or SECRET_VALUE.search(value)
+                                 or name.upper().endswith("_PROXY") and "@" in value):
             removed.append(name)
-    environ.update(settings)  # already filtered as pairs, under their new numbers
-    return environ, sorted(removed)
-
-
-def _secret_value(name, value):
-    """True if a value carries credentials. name is an environment variable or a git setting."""
-    name = name.lower()
-    if name == "git_config_parameters":  # settings from 'git -c', all in one value
-        return bool(SECRET_VALUE.search(value) or re.search(r"extraheader|proxy[^\s@]*@", value, re.I))
-    # A proxy address may carry a login without a scheme in front. A git header is there to log in.
-    return bool(SECRET_VALUE.search(value) or name.endswith(("_proxy", ".proxy")) and "@" in value
-                or name.endswith(".extraheader") and value)
-
-
-def _filter_git_config(environ, keep):
-    """Take the numbered git settings out of environ and return those without credentials.
-
-    They are dropped as whole pairs and renumbered: git fails on a gap in the numbering.
-    """
-    count = environ.get("GIT_CONFIG_COUNT", "")
-    if not count.isdecimal():
-        return {}, []
-    pairs = []
-    for index in range(int(count)):
-        names = (f"GIT_CONFIG_KEY_{index}", f"GIT_CONFIG_VALUE_{index}")
-        if not all(name in environ for name in names):
-            return {}, []  # git already rejects this environment
-        pairs.append((names, [environ[name] for name in names]))
-    kept, removed = [], []
-    for names, (key, value) in pairs:
-        secret = SECRET_VALUE.search(key) or _secret_value(key, value)
-        if secret and not set(names) & set(keep):
-            removed.append(names[1])
-        else:
-            kept.append((key, value))
-        for name in names:
-            del environ[name]
-    settings = {"GIT_CONFIG_COUNT": str(len(kept))}
-    for index, (key, value) in enumerate(kept):
-        settings[f"GIT_CONFIG_KEY_{index}"], settings[f"GIT_CONFIG_VALUE_{index}"] = key, value
-    return settings, removed
+    # Without the count git ignores the numbered settings, with a gap in them it fails.
+    if "GIT_CONFIG_COUNT" in environ and "GIT_CONFIG_COUNT" not in removed \
+            and any(GIT_SETTING_ENV.match(name) and name != "GIT_CONFIG_PARAMETERS" for name in removed):
+        removed.append("GIT_CONFIG_COUNT")
+    return {name: value for name, value in environ.items() if name not in removed}, sorted(removed)
 
 
 def partner_command(partner, role, stage):
