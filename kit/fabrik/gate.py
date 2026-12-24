@@ -101,12 +101,29 @@ def env_for(root, tree):
     """The environment with every path into the work tree pointing at the checkout instead.
 
     Otherwise PYTHONPATH or an activated .venv would lead both runs to the sources of the work tree."""
-    places = {str(root): str(tree), str(root.resolve()): str(tree)}
-    for name in SHARED_DIRS:  # may be a link to a place outside the repo
-        if (root / name).is_dir():
-            places.setdefault(str((root / name).resolve()), str(tree / name))
-    pattern = re.compile("(?:%s)(?![\\w.-])" % "|".join(re.escape(p) for p in sorted(places, key=len, reverse=True)))
-    return {name: pattern.sub(lambda match: places[match[0]], value) for name, value in os.environ.items()}
+    places = [(root.resolve(), tree)]
+    # node_modules or .venv may be a link to a place outside the repo.
+    places += [((root / name).resolve(), tree / name) for name in SHARED_DIRS if (root / name).is_dir()]
+    texts = {str(root): str(tree), str(root.resolve()): str(tree)}
+    pattern = re.compile("(?:%s)(?![\\w.-])" % "|".join(re.escape(t) for t in sorted(texts, key=len, reverse=True)))
+
+    def moved(entry):
+        if not entry.startswith("/"):  # an option such as -I/path
+            return pattern.sub(lambda match: texts[match[0]], entry)
+        path = Path(entry)
+        try:
+            # From the top, so that links on the way in count, but not links inside, such as .venv/bin/python.
+            for part in (*reversed(path.parents), path):
+                target = part.resolve()
+                for place, new in places:
+                    if place in (target, *target.parents):
+                        return str(new / target.relative_to(place) / path.relative_to(part))
+        except (OSError, RuntimeError):
+            pass
+        return entry
+
+    return {name: value if "://" in value else os.pathsep.join(map(moved, value.split(os.pathsep)))
+            for name, value in os.environ.items()}
 
 
 def equivalence(root, base, config, timeout):

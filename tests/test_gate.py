@@ -233,11 +233,15 @@ class EquivalenceTest(RepoCase):
 
     def test_python_path_into_the_work_tree_does_not_hide_a_change(self):
         self.changed_behavior()
-        for path in (self.repo, self.repo.resolve()):
+        link = self.repo.parent / "link"
+        link.symlink_to(self.repo)
+        sources = self.repo.parent / "sources"
+        sources.symlink_to(self.repo / "src")
+        for path in (self.repo / "src", self.repo.resolve() / "src", link / "src", sources):
             with self.subTest(path=path), mock.patch.dict(os.environ, PYTHONPATH=f"/nix{os.pathsep}{path}"):
                 ok, message, diff = gate.equivalence(self.repo, "origin/main", {
-                    "equivalence": f"'{sys.executable}' - < show2.py"}, 60)
-                self.assertFalse(ok)
+                    "equivalence": f"'{sys.executable}' -c 'import calc; print(calc.double(2))'"}, 60)
+                self.assertFalse(ok, message)
                 self.assertIn("andere Ausgabe", message)
                 self.assertIn("+6", diff)
 
@@ -264,11 +268,15 @@ class EquivalenceTest(RepoCase):
         self.assertTrue(ok, message)
         self.assertEqual((self.repo / ".venv/version").read_text(), "neu")
 
-    def test_paths_next_to_the_work_tree_stay(self):
+    def test_only_paths_into_the_work_tree_move(self):
         tree = self.repo.parent / "tree"
-        with mock.patch.dict(os.environ, A=f"{self.repo}-other/x", B=f"{self.repo}/x:{self.repo}"):
+        stay = {"NEXT": f"{self.repo}-other/x", "URL": f"https://example.com{self.repo}/data", "EMPTY": "",
+                "LIST": f"/bin{os.pathsep}relative{os.pathsep}"}
+        move = {"BOTH": f"{self.repo}/x{os.pathsep}{self.repo}", "FLAG": f"-I{self.repo}/include"}
+        with mock.patch.dict(os.environ, {**stay, **move}):
             env = gate.env_for(self.repo, tree)
-        self.assertEqual((env["A"], env["B"]), (f"{self.repo}-other/x", f"{tree}/x:{tree}"))
+        self.assertEqual({name: env[name] for name in stay}, stay)
+        self.assertEqual((env["BOTH"], env["FLAG"]), (f"{tree}/x{os.pathsep}{tree}", f"-I{tree}/include"))
 
     def test_skipped_with_behavior_change(self):
         self.write("src/calc.py", "def double(x):\n    return x * 3\n")
