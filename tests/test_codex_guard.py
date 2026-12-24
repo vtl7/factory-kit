@@ -127,6 +127,29 @@ class GuardedRunTest(GuardCase):
                 path.write_text(json.dumps({"type": "response_item", "payload": payload}) + "\n", encoding="utf-8")
                 self.assertEqual(codex_guard._usage_of(path)[2], expected)
 
+    def test_five_hour_window_is_found_by_its_duration(self):
+        path = self.tmp / "session.jsonl"
+        short = {"used_percent": 7, "window_minutes": 300, "resets_at": 100}
+        week = {"used_percent": 60, "window_minutes": 10080, "resets_at": 200}
+        for limits, expected in (({"primary": short, "secondary": week}, [(7, 100)]),
+                                 ({"primary": week, "secondary": short}, [(7, 100)]),
+                                 ({"primary": {"used_percent": 7}, "secondary": None}, [(7, None)]),
+                                 (None, [])):
+            with self.subTest(limits=limits):
+                event = {"payload": {"type": "token_count", "rate_limits": limits}}
+                path.write_text(json.dumps(event) + "\n", encoding="utf-8")
+                self.assertEqual(codex_guard._usage_of(path)[1], expected)
+
+    def test_unicode_line_separator_does_not_split_records(self):
+        job = "Auftrag\u2028zwei"
+        usage.log(self.repo, "lauf_ende", "codex", "frei", usage.lib.parse_quota(""),
+                  extra={"auftrag": job, "punkte": 5})
+        self.assertIn("\u2028", self.usage_log.read_text(encoding="utf-8"))
+        self.assertEqual(usage.spent_points(self.repo, job), 5)
+        event = json.dumps({"type": "item.completed", "item": {"type": "agent_message", "text": job}},
+                           ensure_ascii=False)
+        self.assertEqual(codex_guard._events(event)[1], job)
+
     def test_token_cap_stops_the_run(self):
         with mock.patch.dict(os.environ, FAKE_MODE="expensive"):
             code, out = self.call("run", "--pr", "7")

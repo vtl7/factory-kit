@@ -117,7 +117,7 @@ def pr_json(number=7, sha="a" * 40, labels=(), files=(), comments=(), checks=Non
     return {"number": number, "headRefOid": sha, "headRefName": "work", "baseRefName": "main",
             "labels": [{"name": n} for n in labels], "files": [{"path": f} for f in files],
             "comments": [comment_json(c) for c in comments], "statusCheckRollup": checks,
-            "body": body, "state": "OPEN"}
+            "body": body, "state": "OPEN", "url": f"https://github.com/o/r/pull/{number}"}
 
 
 def comment_json(comment, login="owner", association="OWNER"):

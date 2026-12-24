@@ -49,7 +49,9 @@ PARTNER_BUILT = 12
 PR_CHANGED = 13
 MAX_PROMPT_CHARS = 139_900
 MAX_DESIGN_CHARS = 140_000
-MAX_LIMITS_CHARS = 6000
+MAX_LIMITS_CHARS = 20_000
+# GitHub erlaubt 65.536 Zeichen je Text. Darüber gäbe es ein Urteil über einen ungelesenen Teil.
+MAX_BASIS_CHARS = 70_000
 MAX_FINDINGS_CHARS = 8000
 LIMITS_FILE = "known_limits.md"
 CRITERIA_INSTRUCTION = """Schreibe zu jedem Abnahmekriterium des Auftragsblatts genau einen Satz, der anhand des Diffs
@@ -452,14 +454,20 @@ def build_prompt(ctx, gate_text, slice_spec=None, pending=None, review_id=None):
                              "entstehen, bleiben „offen bis zur Abnahme“.\n")
     criteria_instruction = (CRITERIA_INSTRUCTION.format(criteria_states=criteria_states)
                             if ctx.issue else NO_SHEET_INSTRUCTION)
-    pr_body = truncate(ctx.info["body"], 3000)
-    prompt = PROMPT.format(issue_title=truncate(issue_title, 1000), issue_body=truncate(issue_body, 70_000),
+    pr_body = ctx.info["body"]
+    comment_chars = 8000 - min(len(pr_body), 3000)
+    if ctx.issue:
+        pr_body = truncate(pr_body, 3000)
+    elif len(pr_body) > MAX_BASIS_CHARS:  # without an issue the PR text is the order: never shorten it
+        raise lib.FabrikError(f"Der PR-Text ist die Prüfgrundlage und länger als {MAX_BASIS_CHARS} Zeichen. "
+                              "Bitte kürzen oder ein Issue verknüpfen.")
+    prompt = PROMPT.format(issue_title=truncate(issue_title, 1000), issue_body=truncate(issue_body, MAX_BASIS_CHARS),
                          gate=truncate(gate_text.strip(), 4000),
                          id_instruction=" Übernimm die Prüf-ID unverändert in das Feld pruef_id." if review_id else "",
                          id_field=f', "pruef_id": "{review_id}"' if review_id else "",
                          slice_section=slice_section, criteria_instruction=criteria_instruction,
                          limits_section=known_limits(ctx),
-                         pr_body=pr_body, comments=prompt_comments(ctx.info["comments"], 8000 - len(pr_body)),
+                         pr_body=pr_body, comments=prompt_comments(ctx.info["comments"], comment_chars),
                          diff_heading=heading, diff_context=context, diff="")
     remaining = MAX_PROMPT_CHARS - len(prompt)
     if len(diff) > remaining:
