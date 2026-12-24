@@ -8,6 +8,13 @@ Solange die Hauptnummer 0 ist, kann jede Nebenversion (0.x) Inkompatibles mitbri
 
 ## Unveröffentlicht
 
+## 0.5.3 – 2026-12-24
+
+### Behoben
+
+- `review.py reset` wartet, bis eine laufende Prüfung fertig ist. Deren Runde und Punkte zählen damit nicht mehr zum neuen Budget.
+- `review.py frei` erkennt einen geänderten Auftrag. Es prüft dann alles statt nur der neuen Commits, auch ohne neuen Commit. Die Grenze von drei Runden je Name bleibt.
+
 ## 0.5.2 – 2026-12-24
 
 ### Behoben
