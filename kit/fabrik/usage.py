@@ -179,7 +179,7 @@ def main(argv=None):
         for key, name in (("kontingent", partner.get("name")), ("claude_kontingent", "claude")):
             if not name:
                 continue
-            quota = lib.read_quota(partner.get(key), root)
+            quota = lib.read_quota(partner.get(key), root, partner)
             if quota["fenster_5h"] or quota["woche"]:
                 log(root, "schnappschuss", name, "budget", quota)
         return 0

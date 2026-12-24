@@ -253,7 +253,7 @@ SECRET_ENV_EXACT = {"SSH_AUTH_SOCK", "GIT_ASKPASS", "SSH_ASKPASS", "SUDO_ASKPASS
 # Zugangsdaten im Wert: vor dem @ einer Adresse oder als Parameter wie password=…
 SECRET_VALUE = re.compile(r"://[^/\s:@]*:[^/\s@]+@|https?://[^/\s@]+@"
                           r"|(?:^|[?&;\s-])[\w.-]*(?:password|passwd|pwd|token|secret|credential|api_?key|access_?key|account_?key"
-                          r"|signature|sig)\s*=\s*[^&;\s]", re.I)
+                          r"|signature|sig)\s*=\s*[^&;\s]|authorization\s*:", re.I)
 DEFAULT_ENV_KEEP = ("OPENAI_API_KEY", "CODEX_API_KEY")
 
 
@@ -265,12 +265,40 @@ def partner_env(partner, environ=None):
         keep = list(DEFAULT_ENV_KEEP)
     if not isinstance(keep, list) or not all(isinstance(k, str) for k in keep):
         raise FabrikError(f"Für Partner {partner.get('name')}: 'umgebung_behalten' muss eine Liste von Namen sein.")
-    removed = sorted(name for name, value in environ.items()
-                     if name not in keep and (name.upper() in SECRET_ENV_EXACT or SECRET_ENV.search(name)
-                                              or SECRET_VALUE.search(value)))
-    for name in removed:
-        del environ[name]
-    return environ, removed
+    removed = _drop_git_config_secrets(environ, keep)
+    for name, value in list(environ.items()):
+        # A proxy address may carry a login without a scheme in front.
+        if name not in keep and (name.upper() in SECRET_ENV_EXACT or SECRET_ENV.search(name)
+                                 or SECRET_VALUE.search(value)
+                                 or name.upper().endswith("_PROXY") and "@" in value):
+            del environ[name]
+            removed.append(name)
+    return environ, sorted(removed)
+
+
+def _drop_git_config_secrets(environ, keep):
+    """Drop git settings with credentials as whole pairs: git fails on a gap in the numbering."""
+    count = environ.get("GIT_CONFIG_COUNT", "")
+    if not count.isdecimal():
+        return []
+    pairs, removed = [], []
+    for index in range(int(count)):
+        names = (f"GIT_CONFIG_KEY_{index}", f"GIT_CONFIG_VALUE_{index}")
+        if not all(name in environ for name in names):
+            return []  # git already rejects this environment
+        pairs.append((names, [environ[name] for name in names]))
+    kept = []
+    for names, values in pairs:
+        if any(SECRET_VALUE.search(value) for value in values) and not set(names) & set(keep):
+            removed.append(names[1])
+        else:
+            kept.append(values)
+        for name in names:
+            del environ[name]
+    for index, (key, value) in enumerate(kept):
+        environ[f"GIT_CONFIG_KEY_{index}"], environ[f"GIT_CONFIG_VALUE_{index}"] = key, value
+    environ["GIT_CONFIG_COUNT"] = str(len(kept))
+    return removed
 
 
 def partner_command(partner, role, stage):
@@ -293,13 +321,18 @@ def claude_model(stage):
     return "opus" if stage == "tief" else "sonnet"
 
 
-def read_quota(command, root):
+def read_quota(command, root, partner=None):
+    """Read a quota without credentials: the command may run a file that the partner has changed."""
     if not isinstance(command, str) or not command:
         return parse_quota("")
     try:
+        env, _ = partner_env(partner or {})
+    except FabrikError:
+        env, _ = partner_env({"umgebung_behalten": []})
+    try:
         with subprocess.Popen(["sh", "-c", command], cwd=root, stdin=subprocess.DEVNULL,
                               stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                              start_new_session=True) as worker:
+                              env=env, start_new_session=True) as worker:
             try:
                 output, _ = worker.communicate(timeout=QUOTA_TIMEOUT_S)
                 if worker.returncode == 0:

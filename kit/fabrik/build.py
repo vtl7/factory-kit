@@ -31,7 +31,7 @@ def budget(root):
     for key, name in (("kontingent", partner.get("name")), ("claude_kontingent", "claude")):
         if name is None:
             continue
-        quota = lib.read_quota(partner.get(key), root)
+        quota = lib.read_quota(partner.get(key), root, partner)
         for window_key, title in (("fenster_5h", "5-Stunden-Fenster"), ("woche", "Woche")):
             window = quota[window_key]
             stand = "unbekannt"
@@ -140,7 +140,7 @@ def claude_build():
 def start(root, state_path, args):
     require_closed_build(state_path)
     partner = lib.load_partner()
-    quota = lib.read_quota((partner or {}).get("kontingent"), root)
+    quota = lib.read_quota((partner or {}).get("kontingent"), root, partner)
     with ExitStack() as locks:
         locks.enter_context(state_lock(state_path.parent))
         require_closed_build(state_path)
@@ -330,7 +330,7 @@ def wait(root, state_path, state, seconds):
     except (lib.FabrikError, OSError, ValueError):
         partner = {}
     command = partner.get("kontingent") if partner.get("name") == state.get("partner") else None
-    quota = lib.read_quota(command, root)
+    quota = lib.read_quota(command, root, partner)
     with state_lock(state_path.parent):
         if not state_path.exists() or json.loads(state_path.read_text()) != state:
             raise lib.FabrikError("Das Ergebnis dieses Baus wurde bereits abgeholt.")

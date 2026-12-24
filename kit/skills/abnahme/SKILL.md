@@ -37,8 +37,8 @@ Die Abnahme prüft gegen den Belegvertrag im Issue, nicht gegen neue Wünsche.
 
 17. Ein Vorfall ist nur unerwartetes Verhalten: Ship oder Verify brechen ab, Daten falsch, Hook oder Gate verhalten sich anders als beschrieben.
 18. Erst einordnen, dann melden. Schlägt Verify fehl, wiederhole es einmal unverändert. Ship nie wiederholen.
-19. Ist Verify beim zweiten Mal grün, ist es Rauschen: kein Vorfall, aber ein Hinweis im Abnahme-Kommentar mit beiden Ausgaben.
+19. Ist Verify beim zweiten Mal grün, ist es Rauschen: kein Vorfall, aber ein Hinweis im Abnahme-Kommentar mit beiden Exitcodes und einer kurzen Beschreibung. Rohausgaben bleiben lokal: Sie können Zugangsdaten, signierte Adressen oder lokale Pfade enthalten.
 20. Sonst diagnostiziere, bevor du meldest: letzter grüner Stand, betroffener Commit, wahrscheinliche Ursache.
-21. Dann ein Issue mit Label `Vorfall`: was passiert ist, was erwartet war, Diagnose, genau ein vorgeschlagener nächster Schritt und welcher Check es früher hätte finden können. Höchstens 30 Zeilen.
+21. Dann ein Issue mit Label `Vorfall`: was passiert ist, was erwartet war, Diagnose, genau ein vorgeschlagener nächster Schritt und welcher Check es früher hätte finden können. Höchstens 30 Zeilen, ebenfalls ohne Rohausgaben.
 22. Den Vorschlag nicht selbst auf dem Hauptzweig ausführen. Er geht als neuer Auftrag durch den Leitstand.
 23. Warten auf den Product Owner ist Status, kein Vorfall.

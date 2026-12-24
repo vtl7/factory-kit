@@ -574,7 +574,7 @@ def subagent(ctx, reason, slice_spec, pending):
 
 
 def partner_quota(partner, root):
-    quota = lib.read_quota(partner.get("kontingent"), root)
+    quota = lib.read_quota(partner.get("kontingent"), root, partner)
     if quota["fenster_5h"] or quota["woche"] or not codex_guard.applies(partner):
         return quota
     # Ohne eingebundenes Kit fehlt das Skript aus 'kontingent'. Die Bremse bleibt trotzdem an.

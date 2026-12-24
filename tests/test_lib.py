@@ -1,3 +1,5 @@
+import os
+import subprocess
 import unittest
 
 from helpers import lib, verdict_comment
@@ -190,6 +192,25 @@ class PartnerEnvTest(unittest.TestCase):
         self.assertEqual(sorted(kept), ["FLAGS", "HTTP_PROXY", "PAGE", "REPO"])
         kept, _ = lib.partner_env({"name": "p", "umgebung_behalten": ["HTTPS_PROXY"]}, env)
         self.assertIn("HTTPS_PROXY", kept)
+
+    def test_removes_proxy_login_without_scheme(self):
+        env = {"HTTPS_PROXY": "demo:wert@example.com:8080", "http_proxy": "demo@example.com", "NO_PROXY": "example.com"}
+        self.assertEqual(lib.partner_env({"name": "p"}, env), ({"NO_PROXY": "example.com"}, ["HTTPS_PROXY", "http_proxy"]))
+
+    def test_git_settings_stay_complete(self):
+        settings = [("url.https://wert@example.com/.insteadOf", "https://example.com/"), ("user.name", "a"),
+                    ("http.extraHeader", "AUTHORIZATION: basic wert"), ("remote.o.url", "https://u:p@example.com/r"),
+                    ("test.value", "b")]
+        env = {"GIT_CONFIG_COUNT": str(len(settings))}
+        for index, (key, value) in enumerate(settings):
+            env[f"GIT_CONFIG_KEY_{index}"], env[f"GIT_CONFIG_VALUE_{index}"] = key, value
+        kept, removed = lib.partner_env({"name": "p"}, env)
+        self.assertEqual(removed, ["GIT_CONFIG_VALUE_0", "GIT_CONFIG_VALUE_2", "GIT_CONFIG_VALUE_3"])
+        self.assertEqual(kept, {"GIT_CONFIG_COUNT": "2", "GIT_CONFIG_KEY_0": "user.name", "GIT_CONFIG_VALUE_0": "a",
+                                "GIT_CONFIG_KEY_1": "test.value", "GIT_CONFIG_VALUE_1": "b"})
+        done = subprocess.run(["git", "config", "--get", "test.value"], capture_output=True, text=True,
+                              env={"PATH": os.environ["PATH"], **kept})
+        self.assertEqual((done.returncode, done.stdout), (0, "b\n"))
 
     def test_keep_list_replaces_default(self):
         env, removed = lib.partner_env({"name": "p", "umgebung_behalten": ["GH_TOKEN"]}, self.ENV)

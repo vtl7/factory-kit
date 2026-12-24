@@ -100,27 +100,34 @@ esac
             self.assertIn(part, prompt)
         self.assertIn("Kein Bau", self.call("status"))
 
+    # Reports only whether the test values arrived, so no real value ends up in a test report.
+    REPORT_ENV = ('for pair in GH_TOKEN=test-gh OPENAI_API_KEY=test-openai; do '
+                  'value=$(printenv "${pair%%=*}") && [ "$value" = "${pair#*=}" ] && echo "da ${pair%%=*}"; done; true')
+    SECRETS = {"GH_TOKEN": "test-gh", "OPENAI_API_KEY": "test-openai"}
+
     def test_partner_builds_without_credentials_from_environment(self):
-        self.env.update(GH_TOKEN="geheim", OPENAI_API_KEY="eigener-schluessel")
-        self.set_partner("env > partner-env; echo fertig")
+        self.env.update(self.SECRETS)
+        self.set_partner(f"({self.REPORT_ENV}) > partner-env; echo fertig")
         line = next(l for l in self.start().splitlines() if l.startswith("Zugangsdaten nicht"))
-        self.assertIn("GH_TOKEN", line)
-        self.assertNotIn("OPENAI_API_KEY", line)
+        self.assertTrue("GH_TOKEN" in line and "OPENAI_API_KEY" not in line)
         self.finish(0)
-        seen = (self.repo / "partner-env").read_text()
-        self.assertNotIn("GH_TOKEN", seen)
-        self.assertIn("OPENAI_API_KEY=eigener-schluessel", seen)
-        self.assertIn("PATH=", seen)
+        self.assertEqual((self.repo / "partner-env").read_text(), "da OPENAI_API_KEY\n")
 
     def test_partner_reviews_without_credentials_from_environment(self):
-        partner = {"name": "testpartner", "pruefen": "env"}
-        with mock.patch.dict(os.environ, GH_TOKEN="geheim", FABRIK_USAGE_LOG=str(self.usage_log)), \
+        partner = {"name": "testpartner", "pruefen": self.REPORT_ENV}
+        with mock.patch.dict(os.environ, {**self.SECRETS, "FABRIK_USAGE_LOG": str(self.usage_log)}), \
                 redirect_stdout(io.StringIO()):
             code, out, _, _ = review.run_partner(self.repo, partner, "pruefen", "standard", "",
                                                 lib.read_quota(None, self.repo), 3)
-        self.assertEqual(code, 0)
-        self.assertNotIn("GH_TOKEN", out)
-        self.assertIn("PATH=", out)
+        self.assertEqual((code, out), (0, "da OPENAI_API_KEY\n"))
+
+    def test_quota_command_runs_without_credentials(self):
+        seen = self.repo.parent / "quota-env"
+        command = f"({self.REPORT_ENV}) > {shlex.quote(str(seen))}"
+        for partner, expected in (({}, "da OPENAI_API_KEY\n"), ({"umgebung_behalten": "kaputt"}, "")):
+            with self.subTest(partner=partner), mock.patch.dict(os.environ, self.SECRETS):
+                lib.read_quota(command, self.repo, partner)
+                self.assertEqual(seen.read_text(), expected)
 
     def test_commit_commands_without_trailers(self):
         self.set_partner("echo x > new-file")
