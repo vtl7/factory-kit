@@ -4,6 +4,7 @@ import fcntl
 import io
 import json
 import os
+import threading
 import unittest
 from unittest import mock
 
@@ -246,6 +247,34 @@ class GuardedRunTest(GuardCase):
         self.call("reset", "--issue", "3", "--reason", "neu")
         self.assertEqual(usage.spent_points(self.repo, "#3"), 0)
 
+    def test_reset_waits_for_a_running_review(self):
+        waiting, codes, flock = threading.Event(), [], fcntl.flock
+        reset = threading.Thread(target=lambda: codes.append(
+            self.call("reset", "--issue", "3", "--reason", "neu")[0]))
+
+        def observed(lock, operation):
+            if threading.current_thread() is reset and operation == fcntl.LOCK_EX:
+                waiting.set()  # the first try failed, now it blocks until the review is done
+            return flock(lock, operation)
+
+        def resets():
+            return [e for e in self.usage() if e["ereignis"] == "zuruecksetzen"]
+
+        with mock.patch.object(fcntl, "flock", observed):
+            with usage.review_slot():
+                usage.log(self.repo, "lauf_start", "codex", "pruefen", usage.lib.parse_quota(""))
+                reset.start()
+                self.assertTrue(waiting.wait(10), "reset nimmt die Sperre nicht")
+                self.assertFalse(self.fake.called("issue", "comment"))
+                self.assertEqual(resets(), [])
+                usage.log(self.repo, "lauf_ende", "codex", "pruefen", usage.lib.parse_quota(""),
+                          extra={"auftrag": "#3", "punkte": 7})
+            reset.join(20)
+        self.assertEqual(codes, [0])
+        self.assertTrue(self.fake.called("issue", "comment"))
+        self.assertEqual(len(resets()), 1)
+        self.assertEqual(usage.spent_points(self.repo, "#3"), 0)
+
     def test_brake_reads_session_files_without_kit_script(self):
         sessions = self.tmp / "codex-home" / "sessions" / "2026" / "01" / "01"
         sessions.mkdir(parents=True)
@@ -281,6 +310,16 @@ class FreeReviewTest(GuardCase):
         self.assertEqual(self.free()[0], 0)
         self.next_commit(4)
         self.assertEqual(self.free()[0], 4)
+
+    def test_changed_order_is_checked_in_full(self):
+        self.assertEqual(self.free("Auftrag A")[0], 0)
+        self.assertEqual(self.free("Auftrag B")[0], 0)  # same commit
+        self.assertEqual((self.box / "stdin").read_text(), "Auftrag B")
+        self.assertEqual(self.free("Auftrag B")[0], 5)
+        self.next_commit(2)
+        self.assertEqual(self.free("Auftrag C")[0], 0)  # new commit
+        self.assertEqual((self.box / "stdin").read_text(), "Auftrag C")
+        self.assertEqual(self.free("Auftrag D")[0], 4)
 
     def test_discarded_runs_count_as_rounds(self):
         for _ in range(3):

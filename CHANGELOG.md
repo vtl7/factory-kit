@@ -13,6 +13,13 @@ Solange die Hauptnummer 0 ist, kann jede Nebenversion (0.x) Inkompatibles mitbri
 - Der Partner erhält beim Bauen und Prüfen keine Zugangsdaten aus der Umgebung (Tokens, Passwörter, Schlüssel, Anmeldedaten, SSH-Agent, Adressen mit eingebetteten Zugangsdaten). Ausnahmen nennt `umgebung_behalten` in `partner.yml`, ohne Eintrag `OPENAI_API_KEY` und `CODEX_API_KEY`. Bau und Prüfung nennen die entfernten Namen. Die Befehle `kontingent` und `claude_kontingent` laufen mit derselben Umgebung.
 - Skill `abnahme`: Ein Vorfall wird erst eingeordnet. Verify wird einmal wiederholt, Ship nie. Rohausgaben kommen nicht ins Issue. Ein echter Vorfall bekommt Diagnose und genau einen vorgeschlagenen nächsten Schritt.
 
+## 0.5.3 – 2026-12-24
+
+### Behoben
+
+- `review.py reset` wartet, bis eine laufende Prüfung fertig ist. Deren Runde und Punkte zählen damit nicht mehr zum neuen Budget.
+- `review.py frei` erkennt einen geänderten Auftrag. Es prüft dann alles statt nur der neuen Commits, auch ohne neuen Commit. Die Grenze von drei Runden je Name bleibt.
+
 ## 0.5.2 – 2026-12-24
 
 ### Behoben
