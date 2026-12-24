@@ -1497,7 +1497,7 @@ class ClaudeOnlyTest(ReviewCase):
         self.assertNotIn("## Bekannte Grenzen des Kits", prompt)
 
     def test_prompt_truncates_oversized_limits_from_merge_base(self):
-        with self.base_limits("- Grenze\n" * 2000 + "Überhang"):
+        with self.base_limits("- Grenze\n" * 3000 + "Überhang"):
             code, prompt = self.call("prompt", "--pr", "7")
         self.assertEqual(code, 0, prompt)
         section = prompt.split("## Bekannte Grenzen des Kits\n", 1)[1].split("\n## PR-Text", 1)[0]
@@ -1518,6 +1518,23 @@ class ClaudeOnlyTest(ReviewCase):
         self.assertEqual(comments, "\n\n".join(["[ältere Kommentare ausgelassen]",
                                              "C" * 2000, "D" * (2000 - len("[gekürzt]")) + "[gekürzt]"]))
         self.assertLessEqual(len(body) + len(comments), 8000)
+
+    def test_pr_text_as_review_basis_is_never_shortened(self):
+        self.pr_body = "Ohne Auftrag ".ljust(60_000, "x") + " LETZTE ANFORDERUNG"
+        code, prompt = self.call("prompt", "--pr", "7")
+        self.assertEqual(code, 0, prompt)
+        self.assertIn(self.pr_body, prompt)
+        self.pr_body = "x" * (review.MAX_BASIS_CHARS + 1)
+        code, out = self.call("prompt", "--pr", "7")
+        self.assertEqual(code, 2, out)
+        self.assertIn("Prüfgrundlage", out)
+
+    def test_documented_limits_of_the_kit_fit_into_the_prompt(self):
+        limits = (lib.Path(review.__file__).parent / review.LIMITS_FILE).read_text(encoding="utf-8").strip()
+        with self.base_limits(limits):
+            code, prompt = self.call("prompt", "--pr", "7")
+        self.assertEqual(code, 0, prompt)
+        self.assertIn(limits, prompt)
 
     def test_comments_at_exact_limit_and_marker_filter(self):
         self.pr_body = "p" * 3000

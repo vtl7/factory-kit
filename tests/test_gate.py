@@ -1,6 +1,8 @@
+import os
 import subprocess
 import sys
 import unittest
+from unittest import mock
 
 from helpers import RepoCase, CONFIG, KIT_SCRIPTS, git
 import gate
@@ -183,6 +185,77 @@ class EquivalenceTest(RepoCase):
         result = gate.run_gate(self.repo, "origin/main")
         self.assertFalse(result["green"])
         self.assertIn("auf altem Stand nicht auswertbar", result["report"])
+
+    def probe(self, command, old=None, new=None):
+        """Run only the probe, with show.txt committed as given on the old and the new state."""
+        if old is not None:
+            (self.repo / "show.txt").write_bytes(old)
+            self.commit("old output")
+            git(self.repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+            (self.repo / "show.txt").write_bytes(new)
+        self.write("marker", "x")
+        self.commit("new output")
+        return gate.equivalence(self.repo, "origin/main", {"equivalence": command}, 60)
+
+    def test_line_endings_and_undecodable_bytes_count(self):
+        for old, new, green in ((b"a\r\n", b"a\n", False), (b"\xff\n", b"\xfe\n", False), (b"\xff\r\n", b"\xff\r\n", True)):
+            with self.subTest(old=old, new=new):
+                ok, message, diff = self.probe("cat show.txt", old, new)
+                self.assertEqual(ok, green, message)
+                self.assertEqual(bool(diff), not green)
+                self.write("marker", repr(old))
+                self.commit("next")
+
+    def test_same_failure_on_both_states_is_red(self):
+        ok, message, _ = self.probe("echo gleich; exit 1")
+        self.assertFalse(ok)
+        self.assertIn("nicht auswertbar", message)
+
+    def test_command_cannot_change_the_work_tree(self):
+        self.write("src/calc.py", "uncommitted\n")
+        ok, message, _ = gate.equivalence(self.repo, "origin/main", {
+            "equivalence": "python3 show.py && echo kaputt > src/calc.py"}, 60)
+        self.assertTrue(ok, message)
+        self.assertEqual((self.repo / "src/calc.py").read_text(), "uncommitted\n")
+
+    def test_locked_worktree_is_removed(self):
+        ok, message, _ = self.probe('git worktree lock "$PWD" && echo gleich')
+        self.assertTrue(ok, message)
+        self.assertEqual(len(git(self.repo, "worktree", "list").splitlines()), 1)
+
+    def test_editable_install_does_not_hide_a_change(self):
+        exclude = self.repo / ".git/info/exclude"
+        exclude.write_text(".venv\n")
+        site = self.repo / ".venv/lib/python3.9/site-packages"
+        site.mkdir(parents=True)
+        python = self.repo / ".venv/bin/python3"
+        python.parent.mkdir()
+        # A fake environment: its python always sees the sources of the work tree.
+        python.write_text(f"#!/bin/sh\nPYTHONPATH='{self.repo}' exec '{sys.executable}' \"$@\"\n")
+        python.chmod(0o755)
+        self.write("show2.py", "from src.calc import double\nprint(double(2))\n")
+        self.commit("show2")
+        git(self.repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+        self.write("src/calc.py", "def double(x):\n    return x * 3\n")
+        self.commit("changed")
+        config = {"equivalence": "python3 show2.py"}
+        path = f"{python.parent}{os.pathsep}{os.environ['PATH']}"
+        with mock.patch.dict(os.environ, PATH=path, VIRTUAL_ENV=str(self.repo / ".venv")):
+            (site / "other.pth").write_text("import sys\n")
+            self.assertFalse(gate.links_to_sources(self.repo / ".venv"))
+            (site / "project.pth").write_text(f"{self.repo}\n")
+            self.assertTrue(gate.links_to_sources(self.repo / ".venv"))
+            ok, message, _ = gate.equivalence(self.repo, "origin/main", config, 60)
+        self.assertFalse(ok, message)
+
+    def test_npm_workspace_counts_as_link_to_sources(self):
+        modules = self.repo / "node_modules"
+        (modules / ".store/a").mkdir(parents=True)
+        os.symlink(".store/a", modules / "a")
+        self.assertFalse(gate.links_to_sources(modules))
+        (modules / "@o").mkdir()
+        os.symlink(self.repo / "src", modules / "@o/b")
+        self.assertTrue(gate.links_to_sources(modules))
 
     def test_skipped_with_behavior_change(self):
         self.write("src/calc.py", "def double(x):\n    return x * 3\n")

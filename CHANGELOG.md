@@ -10,10 +10,20 @@ Solange die Hauptnummer 0 ist, kann jede Nebenversion (0.x) Inkompatibles mitbri
 
 ### Hinzugefügt
 
-- Gleichheitsprobe im Gate: Ohne Verhaltensänderung führt das Gate den Befehl `equivalence` aus `.fabrik/fabrik.yml` auf der Merge-Base und auf dem neuen Stand aus. Weichen Exitcode oder Ausgabe ab, ist das Gate rot und zeigt den Unterschied. Der Befehl kommt wie `check` aus dem Basiszweig. Ohne Eintrag ändert sich nichts.
-- Der Partner erhält beim Bauen und Prüfen keine Zugangsdaten aus der Umgebung (Tokens, Passwörter, Schlüssel, Anmeldedaten, SSH-Agent). Ausnahmen nennt `umgebung_behalten` in `partner.yml`, ohne Eintrag `OPENAI_API_KEY` und `CODEX_API_KEY`. `build.py start` nennt die entfernten Namen.
+- Gleichheitsprobe im Gate: Ohne Verhaltensänderung führt das Gate den Befehl `equivalence` aus `.fabrik/fabrik.yml` auf der Merge-Base und auf dem neuen Stand aus, beide in eigenen Worktrees. Endet er auf einem Stand nicht mit Exitcode 0 oder weicht die Ausgabe ab, ist das Gate rot und zeigt den Unterschied. Der Befehl kommt wie `check` aus dem Basiszweig. Ohne Eintrag ändert sich nichts.
+- Der Partner erhält beim Bauen und Prüfen keine Zugangsdaten aus der Umgebung (Tokens, Passwörter, Schlüssel, Anmeldedaten, SSH-Agent, Adressen mit eingebetteten Zugangsdaten). Ausnahmen nennt `umgebung_behalten` in `partner.yml`, ohne Eintrag `OPENAI_API_KEY` und `CODEX_API_KEY`. Bau und Prüfung nennen die entfernten Namen.
 - Skill `abnahme`: Ein Vorfall wird erst eingeordnet. Verify wird einmal wiederholt, Ship nie. Ein echter Vorfall bekommt Diagnose und genau einen vorgeschlagenen nächsten Schritt.
 - Skills `auftrag` und `bauen` kennen die Gleichheitsprobe als Beleg. Sie darf nicht mit `--behavior-change` umgangen werden.
+
+## 0.5.2 – 2026-12-24
+
+### Behoben
+
+- Ohne Issue erhält der Prüfer den ganzen PR-Text statt der ersten 3.000 Zeichen, denn dieser Text ist dann die Prüfgrundlage.
+- Der Stufen-Hook liest das Auftragsblatt immer aus dem Repo des PR, auch wenn der PR als Adresse eines anderen Repos angegeben ist.
+- Die Obergrenze je Prüfung misst das 5-Stunden-Fenster anhand seiner Dauer, so wie der Startwert.
+- Ein Zeilentrenner wie U+2028 im Auftragsnamen oder in der Antwort des Prüfers zerlegt den Datensatz nicht mehr. Der Verbrauch zählt damit zum Budget.
+- Der Prüfer erhält die bekannten Grenzen vollständig. Seit 0.5.0 war die Liste länger als der dafür vorgesehene Platz.
 
 ## 0.5.1 – 2026-12-23
 

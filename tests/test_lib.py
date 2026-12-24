@@ -172,6 +172,16 @@ class PartnerEnvTest(unittest.TestCase):
         self.assertEqual(sorted(env), ["GIT_AUTHOR_NAME", "HOME", "HTTPS_PROXY", "KEYBOARD",
                                        "MAX_THINKING_TOKENS", "MONKEY", "OPENAI_API_KEY", "PATH"])
 
+    def test_removes_addresses_with_credentials(self):
+        env = {"DATABASE_URL": "postgres://app:geheim@example.com/x", "HTTPS_PROXY": "http://u:p@example.com:8080",
+               "INDEX_URL": "https://wert@example.com/simple", "HTTP_PROXY": "http://proxy.example.com:8080",
+               "REPO": "ssh://git@example.com/o/r", "PAGE": "https://example.com/a:b@c"}
+        kept, removed = lib.partner_env({"name": "p"}, env)
+        self.assertEqual(removed, ["DATABASE_URL", "HTTPS_PROXY", "INDEX_URL"])
+        self.assertEqual(sorted(kept), ["HTTP_PROXY", "PAGE", "REPO"])
+        kept, _ = lib.partner_env({"name": "p", "umgebung_behalten": ["HTTPS_PROXY"]}, env)
+        self.assertIn("HTTPS_PROXY", kept)
+
     def test_keep_list_replaces_default(self):
         env, removed = lib.partner_env({"name": "p", "umgebung_behalten": ["GH_TOKEN"]}, self.ENV)
         self.assertIn("GH_TOKEN", env)

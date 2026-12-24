@@ -251,6 +251,8 @@ def partner_setting(partner, key, stage):
 SECRET_ENV = re.compile(r"TOKEN(?:_|$)|SECRETS?(?:_|$)|PASSWORD|PASSWD|CREDENTIAL|(?:^|_)KEY$"
                         r"|(?:^|_)AUTH(?:_|$)", re.I)
 SECRET_ENV_EXACT = {"SSH_AUTH_SOCK", "GIT_ASKPASS", "SSH_ASKPASS", "SUDO_ASKPASS"}
+# Adressen mit eingebetteten Zugangsdaten, etwa DATABASE_URL oder ein Proxy mit Anmeldung.
+SECRET_URL = re.compile(r"://[^/\s:@]*:[^/\s@]+@|https?://[^/\s@]+@", re.I)
 DEFAULT_ENV_KEEP = ("OPENAI_API_KEY", "CODEX_API_KEY")
 
 
@@ -262,8 +264,9 @@ def partner_env(partner, environ=None):
         keep = list(DEFAULT_ENV_KEEP)
     if not isinstance(keep, list) or not all(isinstance(k, str) for k in keep):
         raise FabrikError(f"Für Partner {partner.get('name')}: 'umgebung_behalten' muss eine Liste von Namen sein.")
-    removed = sorted(name for name in environ
-                     if name not in keep and (name.upper() in SECRET_ENV_EXACT or SECRET_ENV.search(name)))
+    removed = sorted(name for name, value in environ.items()
+                     if name not in keep and (name.upper() in SECRET_ENV_EXACT or SECRET_ENV.search(name)
+                                              or SECRET_URL.search(value)))
     for name in removed:
         del environ[name]
     return environ, removed
@@ -316,8 +319,8 @@ def read_quota(command, root):
 def parse_quota(output, now=None):
     now = time.time() if now is None else now
     quota = {"fenster_5h": None, "woche": None, "quelle_stand": None}
-    lines = output.strip().splitlines()
-    if not lines:
+    lines = output.strip().split("\n")  # not splitlines(): it also breaks at U+2028 inside a string
+    if not lines[0]:
         return quota
     decoder = json.JSONDecoder()
     try:
@@ -527,7 +530,7 @@ def repo_root(start=None):
 
 # --- Pull requests, verdicts, gate state --------------------------------------------
 
-PR_FIELDS = "number,headRefOid,headRefName,baseRefName,labels,files,comments,statusCheckRollup,body,state"
+PR_FIELDS = "number,headRefOid,headRefName,baseRefName,labels,files,comments,statusCheckRollup,body,state,url"
 
 
 def pr_info(ref=None, repo=None, cwd=None, fields=PR_FIELDS):
@@ -548,7 +551,14 @@ def pr_info(ref=None, repo=None, cwd=None, fields=PR_FIELDS):
         "checks": data.get("statusCheckRollup") or [],
         "body": data.get("body") or "",
         "state": data.get("state", ""),
+        "repo": repo_of(data.get("url")),
     }
+
+
+def repo_of(pr_url):
+    """HOST/OWNER/REPO of a PR address, as gh takes it with -R."""
+    match = re.match(r"https?://([^/]+/[^/]+/[^/]+)/pull/\d+", pr_url or "")
+    return match[1] if match else None
 
 
 def issue_comments(number, cwd=None):

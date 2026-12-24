@@ -56,7 +56,8 @@ def spent_points(root, job):
     """Points of the 5 hour window used by reviews of this job since its last reset."""
     repo, spent = repository_name(root), 0
     try:
-        lines = log_path().read_text(encoding="utf-8").splitlines()
+        # Not splitlines(): it also breaks at U+2028 inside a string.
+        lines = log_path().read_text(encoding="utf-8").split("\n")
     except FileNotFoundError:
         return 0
     for line in lines:

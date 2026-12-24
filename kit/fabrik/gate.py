@@ -73,54 +73,99 @@ def protected_violations(changed, config):
 
 
 @contextmanager
-def base_worktree(root, base):
-    """A temporary checkout of the base, sharing installed dependencies with the work tree."""
+def temp_worktree(root, commit, shared=SHARED_DIRS):
+    """A temporary checkout of the commit, sharing installed dependencies with the work tree."""
     tmp = Path(tempfile.mkdtemp(prefix="fabrik-gate-"))
-    old = tmp / "base"
+    tree = tmp / "tree"
     try:
-        lib.git(["worktree", "add", "--detach", "--quiet", str(old), base], cwd=root)
-        for name in SHARED_DIRS:
-            if (root / name).is_dir() and not (old / name).exists():
-                os.symlink(root / name, old / name)
-        yield old
-    finally:
-        lib.run(["git", "worktree", "remove", "--force", str(old)], cwd=root)
+        lib.git(["worktree", "add", "--detach", "--quiet", str(tree), commit], cwd=root)
+    except lib.FabrikError:
         shutil.rmtree(tmp, ignore_errors=True)
+        raise
+    try:
+        for name in shared:
+            if (root / name).is_dir() and not (tree / name).exists():
+                os.symlink(root / name, tree / name)
+        yield tree
+    finally:
+        # Twice --force: also removes a locked worktree.
+        code, _, err = lib.run(["git", "worktree", "remove", "--force", "--force", str(tree)], cwd=root)
+        if code == 0:
+            shutil.rmtree(tmp, ignore_errors=True)
+        else:
+            print(f"Warnung: Worktree {tree} nicht entfernt: {err.strip()}", file=sys.stderr)
+
+
+def links_to_sources(directory):
+    """Whether installed dependencies point at project sources (editable install, npm workspace).
+
+    Shared between two checkouts, both would run the same sources."""
+    base = directory.resolve()
+    if directory.name == "node_modules":
+        return any(p.is_symlink() and base not in p.resolve().parents
+                   for pattern in ("*", "@*/*") for p in base.glob(pattern))
+    for site in base.glob("lib*/python*/site-packages"):
+        if any(site.glob("__editable__*")) or any(site.glob("*.egg-link")):
+            return True
+        for pth in site.glob("*.pth"):
+            for line in pth.read_text(encoding="utf-8", errors="replace").splitlines():
+                target = site / line.strip()
+                if line.strip() and not line.startswith(("import ", "import\t", "#")) \
+                        and target.is_dir() and base not in target.resolve().parents:
+                    return True
+    return False
 
 
 def equivalence(root, base, config, timeout):
     """Without a behavior change the equivalence command must give the same output on base and HEAD.
 
     Like a shadow run: the old state is the reference, the new state has to match it exactly.
-    Compared are exit code and stdout. Returns (ok, message, diff lines)."""
+    Both must end with exit code 0: a command that crashes on both proves nothing. Both run in
+    their own checkout, so the command cannot change the work tree. Returns (ok, message, details)."""
     command = config["equivalence"]
     merge_base = lib.git(["merge-base", base, "HEAD"], cwd=root).strip()
-    new = capture(command, root, timeout)
-    if new[0] != 0:
-        return False, (f"Gleichheitsprobe rot: `{command}` auf neuem Stand nicht auswertbar "
-                       f"(Exitcode {new[0]})"), new[2].splitlines()[-TAIL_LINES:]
-    with base_worktree(root, merge_base) as old_root:
-        old = capture(command, old_root, timeout)
-    if old[0] != 0:
-        return False, (f"Gleichheitsprobe rot: `{command}` auf altem Stand nicht auswertbar "
-                       f"(Exitcode {old[0]})"), old[2].splitlines()[-TAIL_LINES:]
-    if old[1] == new[1]:
-        lines = len(new[1].splitlines())
+    unshared = [name for name in SHARED_DIRS if (root / name).is_dir() and links_to_sources(root / name)]
+    shared = [name for name in SHARED_DIRS if name not in unshared]
+    env = dict(os.environ)
+    if unshared:
+        # An activated environment would lead back to the same sources.
+        env.pop("VIRTUAL_ENV", None)
+        blocked = [(root / name).resolve() for name in unshared]
+        env["PATH"] = os.pathsep.join(
+            entry for entry in env.get("PATH", "").split(os.pathsep)
+            if not any(b in (Path(entry).resolve(), *Path(entry).resolve().parents) for b in blocked))
+    outputs = []
+    for label, commit in (("neuem", "HEAD"), ("altem", merge_base)):
+        with temp_worktree(root, commit, shared) as tree:
+            code, out, err = capture(command, tree, timeout, env)
+        if code != 0:
+            detail = err.splitlines()[-TAIL_LINES:]
+            if unshared:
+                detail.append(f"Hinweis: {', '.join(unshared)} verweist auf Quellen im Arbeitsverzeichnis und wird "
+                              "nicht geteilt. Der Befehl muss seine Umgebung selbst einrichten.")
+            return False, (f"Gleichheitsprobe rot: `{command}` auf {label} Stand nicht auswertbar "
+                           f"(Exitcode {code})"), detail
+        outputs.append(out)
+    new, old = outputs
+    if old == new:
+        lines = len(new.splitlines())
         return True, f"Gleichheitsprobe grün: `{command}` liefert auf altem und neuem Stand dieselbe Ausgabe ({lines} Zeilen)", []
-    diff = list(difflib.unified_diff(old[1].splitlines(), new[1].splitlines(), "alter Stand",
-                                     "neuer Stand", lineterm="", n=1))
+    before, after = (o.decode("utf-8", errors="replace").splitlines() for o in (old, new))
+    if before == after:  # only line endings or undecodable bytes differ
+        before, after = ([repr(line)[1:] for line in o.splitlines(keepends=True)] for o in (old, new))
+    diff = list(difflib.unified_diff(before, after, "alter Stand", "neuer Stand", lineterm="", n=1))
     return False, (f"Gleichheitsprobe rot: `{command}` liefert auf neuem Stand eine andere Ausgabe. "
                    "Ohne Verhaltensänderung muss sie gleich bleiben."), diff[:DIFF_LINES]
 
 
-def capture(command, cwd, timeout):
-    """Run the command, return (code or None on timeout, stdout, stderr)."""
+def capture(command, cwd, timeout, env):
+    """Run the command, return (code or None on timeout, stdout as bytes, stderr)."""
     try:
         done = subprocess.run(command, shell=True, cwd=cwd, stdin=subprocess.DEVNULL,
-                              capture_output=True, text=True, timeout=timeout)
+                              capture_output=True, timeout=timeout, env=env)
     except subprocess.TimeoutExpired:
-        return None, "", f"Zeitlimit {timeout} s überschritten"
-    return done.returncode, done.stdout, done.stderr
+        return None, b"", f"Zeitlimit {timeout} s überschritten"
+    return done.returncode, done.stdout, done.stderr.decode("utf-8", errors="replace")
 
 
 def red_green(root, base, config, changed, timeout):
@@ -135,7 +180,7 @@ def red_green(root, base, config, changed, timeout):
     code, _ = shell(command, root, timeout)
     if code != 0:
         return False, f"Rot-Grün-Probe rot: neue Tests auf neuem Stand nicht grün (Exitcode {code})"
-    with base_worktree(root, base) as old:
+    with temp_worktree(root, base) as old:
         for path in tests:
             target = old / path
             target.parent.mkdir(parents=True, exist_ok=True)

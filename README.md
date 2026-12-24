@@ -16,7 +16,7 @@ Voraussetzungen: `python3` ab 3.9, `git`, [`gh`](https://cli.github.com/) und Cl
 Kit einmal holen, am besten auf einem festen Versions-Tag:
 
 ```bash
-git clone --branch v0.5.1 https://github.com/vtl7/factory-kit.git ~/factory-kit
+git clone --branch v0.5.2 https://github.com/vtl7/factory-kit.git ~/factory-kit
 ```
 
 Einmal je Rechner (prüft `gh`, legt den Partner an):
@@ -53,7 +53,7 @@ Im Projektordner:
 
 `~/.config/fabrik/partner.yml` enthält `bauen`, `pruefen` und `kontingent`. `modelle` und `aufwand` konfigurieren die Stufen `standard` und `tief`. Die Befehle können die Platzhalter `{modell}` und `{aufwand}` ohne Shell-Anführungszeichen einsetzen. Optional liefert `claude_kontingent` den Verbrauch von Claude für `budget` und `snapshot`.
 
-Der Partner erhält beim Bauen und Prüfen keine Zugangsdaten aus der Umgebung: Variablen mit Tokens, Passwörtern, Schlüsseln oder Anmeldedaten entfernt das Kit vor dem Start. Durch kommen nur die Namen aus `umgebung_behalten`, ohne Eintrag `OPENAI_API_KEY` und `CODEX_API_KEY`.
+Der Partner erhält beim Bauen und Prüfen keine Zugangsdaten aus der Umgebung: Variablen mit Tokens, Passwörtern, Schlüsseln, Anmeldedaten oder Adressen mit eingebetteten Zugangsdaten (auch ein Proxy mit Anmeldung) entfernt das Kit vor dem Start. Durch kommen nur die Namen aus `umgebung_behalten`, ohne Eintrag `OPENAI_API_KEY` und `CODEX_API_KEY`.
 
 Hat der Partner mitgebaut, prüft ein frischer Claude-Subagent. Ab 90 % im 5-Stunden-Fenster wartet der Auftrag auf den Reset. Nur mit Label `Dringend` darf Claude bei freiem eigenem Kontingent übernehmen. `fabrik init` legt das Label an. Das Nutzungsprotokoll liegt in `~/.fabrik/usage.jsonl`. `FABRIK_USAGE_LOG` überschreibt den Pfad.
 

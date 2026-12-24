@@ -147,8 +147,20 @@ class DecideEndToEndTest(RepoCase):
                 decision, reason = self.decide("gh pr merge 7 -R o/r", fake)
                 self.assertEqual(decision, expected, reason)
                 for call in fake.called("issue", "view"):
-                    self.assertEqual(call[-2:], ["-R", "o/r"])
+                    self.assertEqual(call[-2:], ["-R", "example.com/o/r"])
                 self.assertEqual(self.decide("./ship.sh", fake)[0], hook.PASS)
+
+    def test_order_sheet_comes_from_the_repo_of_the_pr(self):
+        sheet = lib.basis_hash(("Auftrag", "Ziel: x"), "")
+        pr = pr_json(files=["src/a.py"], comments=[verdict_comment("APPROVE", issue=3, blatt=sheet)])
+        pr["url"] = "https://example.com/other/repo/pull/7"
+
+        def issue(args):
+            body = "Ziel: x" if args[-2:] == ["-R", "example.com/other/repo"] else "Fremder Auftrag"
+            return 0, json.dumps({"title": "Auftrag", "body": body}), ""
+
+        fake = FakeGh().on(["pr", "view"], pr).on(["issue", "view"], issue)
+        self.assertEqual(self.decide(f"gh pr merge {pr['url']}", fake)[0], hook.PASS)
 
     def test_unreadable_order_sheet_denies(self):
         fake = FakeGh().on(["pr", "view"], pr_json(files=["src/a.py"], comments=[
