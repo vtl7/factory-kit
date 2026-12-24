@@ -23,12 +23,13 @@ Du bist der Leitstand. Du klärst, schreibst das Auftragsblatt und legst Issues 
 4. Schreibe das Blatt mit genau diesen Teilen:
    - **Ziel:** ein Satz in Alltagssprache.
    - **Kriterien:** nummeriert, jedes prüfbar.
-   - **Belegvertrag:** je Kriterium die Beleg-Art (Test, Prüfbefehl, Verify-Ausgabe, Bildschirmfoto, Abnahme durch den Product Owner) und der konkrete Beleg.
+   - **Belegvertrag:** je Kriterium die Beleg-Art (Test, Prüfbefehl, Gleichheitsprobe, Verify-Ausgabe, Bildschirmfoto, Abnahme durch den Product Owner) und der konkrete Beleg.
    - **Verhaltensänderung:** ja oder nein.
    - **Fundstellen:** Dateien und Stellen.
    - **Größe:** S, M oder L.
    - **Fragen:** höchstens drei, nur fachliche.
 5. Belegvertrag prüfen, bevor gebaut wird: Gibt es den Beleg wirklich, mit den Befehlen und Daten dieses Repos?
+   - Ohne Verhaltensänderung und mit `equivalence` in `.fabrik/fabrik.yml` ist die Gleichheitsprobe des Gates der Beleg für „Verhalten bleibt gleich“. Fehlt der Befehl, schlage einen vor: Er gibt nur aus, was gleich bleiben muss.
 6. Unerreichbare Belege nie stehen lassen. Kriterium streichen, in ein eigenes Issue abtrennen oder als „Abnahme durch den Product Owner“ markieren.
 7. Keine Kriterien zu Form oder Aufbau von Text, den ein Modell schreibt.
 

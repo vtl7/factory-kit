@@ -19,7 +19,7 @@ Die Abnahme prüft gegen den Belegvertrag im Issue, nicht gegen neue Wünsche.
 ## Belege abgleichen
 
 7. Lies den Belegvertrag im Issue.
-8. Gehe Kriterium für Kriterium durch und nenne den Beleg: Test, Prüfbefehl mit Exitcode, Verify-Ausgabe, Bildschirmfoto.
+8. Gehe Kriterium für Kriterium durch und nenne den Beleg: Test, Prüfbefehl mit Exitcode, Gleichheitsprobe aus der Gate-Ausgabe, Verify-Ausgabe, Bildschirmfoto.
 9. Nur Belege, die es wirklich gibt. Nichts schätzen, nichts als belegt ausgeben, was nicht lief.
 10. Fehlt ein Beleg, ist das ein Hinweis im Bericht, keine Sperre und kein Grund, neu zu bauen.
 11. Ist ein Kriterium als „Abnahme durch den Product Owner“ markiert, frage ihn im Leitstand und warte auf seine Antwort.

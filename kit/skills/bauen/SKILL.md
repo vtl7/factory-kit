@@ -31,6 +31,7 @@ Skripte liegen unter `.claude/fabrik/`. Befehle des Projekts stehen in `.fabrik/
 - Bei Exitcode 14 sichere verwertbare Teiländerungen mit dem ausgegebenen Partnerbefehl. Schreibe die Übergabe mit Reset-Zeit, setze `Stapel` und halte an.
 12. Bei Exitcode 8 oder 2 prüfe die Ursache und den Arbeitsstand. Bei geändertem HEAD folge dem Wiederherstellungshinweis von `wait`. Andere offene Ergebnisse hole mit `wait` ab. Sonst starte nach Behebung einmal neu. Scheitert der Versuch erneut, gehe wie bei Exitcode 3 vor.
 13. Gate: `python3 .claude/fabrik/gate.py --slice-base <Commit vor der Scheibe>`, bei Verhaltensänderung mit `--behavior-change`.
+- Ohne `--behavior-change` läuft die Gleichheitsprobe, wenn `equivalence` gesetzt ist. Rot heißt: Das Verhalten hat sich geändert. Die Scheibe nachbessern. Nie `--behavior-change` setzen, um die Probe zu umgehen. Ändert sich das Verhalten wirklich, halte an und melde das dem Leitstand.
 14. Gate rot: dieselbe Scheibe nachbessern und das Gate wiederholen. Nach zwei gescheiterten Runden nutze die Bau-Eskalation. Bei Rot prüft kein Modell.
 15. Geschützte Pfade sind rot, weil sie nicht geändert werden dürfen. Nicht umgehen, sondern melden.
 
