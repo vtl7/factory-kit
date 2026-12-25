@@ -614,14 +614,18 @@ def run_partner(root, partner, role, stage, prompt, quota, issue, pr=None, name=
     usage.log(root, "lauf_start", partner["name"], role, quota, model, stage, issue, pr, "starten",
               extra=extra)
     outcome = "abgebrochen"
+
+    def account(report):
+        extra.update({key: report[key] for key in
+                      ("tokens", "punkte", "punkte_untergrenze", "sitzungen", "ueberschritten")})
+
     try:
         if guarded:
             result, report = codex_guard.run(command, root, prompt, PARTNER_TIMEOUT_S, caps["tokens"],
                                              point_limit, quota["fenster_5h"])
             if seen is not None:
                 seen.update(report)
-            extra.update({key: report[key] for key in
-                          ("tokens", "punkte", "punkte_untergrenze", "sitzungen", "ueberschritten")})
+            account(report)
             outcome = (f"verworfen: {report['verworfen']}" if report["verworfen"]
                        else f"Exitcode {result[0]}")
         else:
@@ -632,6 +636,10 @@ def run_partner(root, partner, role, stage, prompt, quota, issue, pr=None, name=
         stdout = (exc.stdout or b"").decode(errors="replace")
         stderr = (exc.stderr or b"").decode(errors="replace")
         result = (ERROR, stdout, f"{stderr}\nZeitlimit von {exc.timeout} Sekunden erreicht.")
+    except KeyboardInterrupt as exc:
+        if getattr(exc, "report", None):
+            account(exc.report)
+        raise
     finally:
         final_quota = partner_quota(partner, root)
         usage.log(root, "lauf_ende", partner["name"], role, final_quota, model, stage, issue, pr, outcome,
