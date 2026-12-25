@@ -467,6 +467,14 @@ esac
             self.assertIn(message, output)
             self.assertIn("17", output)
 
+    def test_unknown_model_is_named_after_a_failed_build(self):
+        error = '{"error":{"message":"The model `altes-modell` is gone","code":"model_not_found"}}'
+        self.set_partner(f"echo {shlex.quote(error)}; exit 1")
+        with self.partner.open("a") as stream:
+            stream.write("modelle:\n  standard: altes-modell\n")
+        self.start()
+        self.assertIn("Das Modell 'altes-modell' (Stufe standard) ist nicht verfügbar", self.finish(2))
+
     def test_usage_limit_only_in_last_twenty_lines(self):
         for lines_after, code in ((20, 2), (19, 14)):
             with self.subTest(lines_after=lines_after):

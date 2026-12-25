@@ -648,6 +648,10 @@ def run_partner(root, partner, role, stage, prompt, quota, issue, pr=None, name=
         if report["ueberschritten"]:
             print(f"Obergrenze überschritten: {report['ueberschritten']}. Der Lauf war schon fertig, "
                   "sein Urteil zählt.")
+    if result[0]:
+        hint = codex_guard.model_hint(partner, model, stage, result[2])
+        if hint:
+            print(hint)
     return (*result, final_quota)
 
 
