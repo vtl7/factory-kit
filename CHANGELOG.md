@@ -8,6 +8,10 @@ Solange die Hauptnummer 0 ist, kann jede Nebenversion (0.x) Inkompatibles mitbri
 
 ## Unveröffentlicht
 
+### Geändert
+
+- Skill `abnahme`: Ein Vorfall wird erst eingeordnet. Verify wird einmal wiederholt, Ship nie. Ein abgebrochenes Ship ist immer ein Vorfall. Rohausgaben kommen nicht ins Issue. Ein echter Vorfall bekommt Diagnose und genau einen vorgeschlagenen nächsten Schritt.
+
 ## 0.5.3 – 2026-12-24
 
 ### Behoben

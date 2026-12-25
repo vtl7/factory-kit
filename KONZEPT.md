@@ -32,6 +32,7 @@ Die Fabrik scheiterte selten am Produktcode, sondern an ihren eigenen Übergaben
 - **Drei Runden je Auftrag, auch über Neustarts:** Gezählt wird jedes Urteil `CHANGES` oder `ESCALATE` am Issue. Nach der dritten Runde heißt der Auftrag „Festgefahren“: genau eine fachliche Frage an den Product Owner, Diagnose in höchstens 30 Zeilen. Zurückgesetzt wird nur mit neuer Voraussetzung. `CHANGES` oder `ESCALATE` führt nie zum Merge, auch nicht auf Wunsch des Product Owners. Behebbare Funde werden im selben Auftrag korrigiert und mit neuem Commit neu geprüft. Ist der Auftrag festgefahren, ändert ihn der Product Owner oder verwirft den PR. Ohne neuen Diff gibt es keine neue Prüfung.
 - **Issue erst nach Abnahme schließen.** Hält eine Sitzung an, schreibt sie einen Übergabe-Kommentar: Commit, PR, letzter Beleg, genau nächster Schritt.
 - **Vorfall heißt Fehler:** Erwartetes Warten auf den Product Owner ist Status, kein Vorfall.
+- **Erst einordnen, dann melden:** Vor einem Vorfall wird Verify einmal wiederholt, Ship nie. Ist es dann grün und lief Ship durch, ist es Rauschen und nur ein Hinweis. Ein abgebrochenes Ship bleibt ein Vorfall. Sonst nennt das Vorfall-Issue Diagnose und genau einen vorgeschlagenen nächsten Schritt. Der Product Owner soll eine fertige Entscheidung vorfinden, keinen roten Lauf.
 
 ## Modelle und Kontingent
 
