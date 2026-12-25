@@ -56,10 +56,14 @@ class SkillTest(unittest.TestCase):
 
     def test_incident_triage_in_acceptance_skill(self):
         acceptance = (KIT / "skills/abnahme/SKILL.md").read_text(encoding="utf-8")
-        for part in ("Erst einordnen, dann melden", "Ship nie wiederholen", "Rauschen",
-                     "Lief Ship durch und ist Verify", "Ein abgebrochenes Ship ist immer ein Vorfall",
-                     "Diagnose", "nicht selbst auf dem Hauptzweig"):
+        for part in ("Bricht Ship ab: nicht wiederholen", "auch nach einem abgebrochenen Ship",
+                     "wiederhole es genau einmal unverändert", "ist dieser Fehlschlag Rauschen",
+                     "auch, wenn kein Ship konfiguriert ist", "Jeder andere Vorfall bleibt einer",
+                     "erst diagnostizieren, dann melden", "genau ein vorgeschlagener nächster Schritt",
+                     "nicht selbst auf dem Hauptzweig", "bleibt das Auftrags-Issue offen",
+                     "nie Rohausgaben", "Ein rotes Verify ist kein fehlender Beleg"):
             self.assertIn(part, acceptance)
+        self.assertLess(acceptance.index("## Einordnen"), acceptance.index("## Abschluss"))
 
     def test_skills_never_close_issues_on_merge(self):
         bauen = (KIT / "skills" / "bauen" / "SKILL.md").read_text(encoding="utf-8")
