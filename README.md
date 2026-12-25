@@ -16,7 +16,7 @@ Voraussetzungen: `python3` ab 3.9, `git`, [`gh`](https://cli.github.com/) und Cl
 Kit einmal holen, am besten auf einem festen Versions-Tag:
 
 ```bash
-git clone --branch v0.4.0 https://github.com/vtl7/factory-kit.git ~/factory-kit
+git clone --branch v0.5.4 https://github.com/vtl7/factory-kit.git ~/factory-kit
 ```
 
 Einmal je Rechner (prüft `gh`, legt den Partner an):

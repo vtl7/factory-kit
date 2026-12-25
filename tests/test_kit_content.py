@@ -54,6 +54,18 @@ class SkillTest(unittest.TestCase):
         self.assertIn("--eskalation", (KIT / "skills/bauen/SKILL.md").read_text())
         self.assertIn("Modell für den Subagenten", (KIT / "skills/pruefen/SKILL.md").read_text())
 
+    def test_incident_triage_in_acceptance_skill(self):
+        acceptance = (KIT / "skills/abnahme/SKILL.md").read_text(encoding="utf-8")
+        for part in ("Bricht Ship ab: nicht wiederholen", "auch nach einem abgebrochenen Ship",
+                     "wiederhole es genau einmal unverändert", "ist dieser Fehlschlag Rauschen",
+                     "auch, wenn kein Ship konfiguriert ist", "Jeder andere Vorfall bleibt einer",
+                     "erst diagnostizieren, dann melden", "genau ein vorgeschlagener nächster Schritt",
+                     "nicht selbst auf dem Hauptzweig", "bleibt das Auftrags-Issue offen",
+                     "nie Rohausgaben", "Ein auch beim zweiten Mal rotes Verify ist kein fehlender Beleg"):
+            self.assertIn(part, acceptance)
+        order = [acceptance.index(part) for part in ("nie Rohausgaben", "## Ausliefern", "## Einordnen", "## Abschluss")]
+        self.assertEqual(order, sorted(order))
+
     def test_skills_never_close_issues_on_merge(self):
         bauen = (KIT / "skills" / "bauen" / "SKILL.md").read_text(encoding="utf-8")
         self.assertIn("`Refs #N`, nie `Closes`", bauen)

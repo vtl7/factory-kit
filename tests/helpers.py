@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -33,6 +34,12 @@ def git(cwd, *args):
     env = {**os.environ, **GIT_ENV}
     return subprocess.run(["git", *args], cwd=cwd, env=env, check=True, capture_output=True,
                           text=True).stdout
+
+
+def git_version():
+    """Version of the git on PATH as a tuple, e.g. (2, 43, 0)."""
+    out = subprocess.run(["git", "--version"], capture_output=True, text=True, check=True).stdout
+    return tuple(int(part) for part in re.findall(r"\d+", out.split()[2])[:3])
 
 
 class RepoCase(unittest.TestCase):
@@ -109,8 +116,16 @@ def pr_json(number=7, sha="a" * 40, labels=(), files=(), comments=(), checks=Non
                    "status": "COMPLETED", "conclusion": "SUCCESS"}]
     return {"number": number, "headRefOid": sha, "headRefName": "work", "baseRefName": "main",
             "labels": [{"name": n} for n in labels], "files": [{"path": f} for f in files],
-            "comments": [{"body": c} for c in comments], "statusCheckRollup": checks,
-            "body": body, "state": "OPEN"}
+            "comments": [comment_json(c) for c in comments], "statusCheckRollup": checks,
+            "body": body, "state": "OPEN", "url": f"https://example.com/o/r/pull/{number}"}
+
+
+def comment_json(comment, login="owner", association="OWNER"):
+    """A comment as gh returns it. Dicts pass through, so a test can set the author itself."""
+    if isinstance(comment, dict):
+        return comment
+    return {"body": comment, "author": {"login": login}, "authorAssociation": association,
+            "url": "https://github.com/o/r/pull/7#issuecomment-1"}
 
 
 def verdict_comment(verdict, sha="a" * 40, **extra):

@@ -1,6 +1,6 @@
 # Datensammlung und Dashboard – Konzept
 
-Stand 29. November 2026. Entwurf mit den ersten Entscheidungen, noch kein Auftragsblatt. Bei Widerspruch gilt [`KONZEPT.md`](../KONZEPT.md).
+Stand 25. Dezember 2026, Kit 0.5.4. Das Konzept ist abgeschlossen, gebaut ist davon noch nichts. Jede [Scheibe](#scheiben) braucht vor dem Bau ein Auftragsblatt. Bei Widerspruch gilt [`KONZEPT.md`](../KONZEPT.md).
 
 ## Ziel
 
@@ -48,7 +48,7 @@ Zwei Arten von Daten, zwei Wege:
 
 **Aus GitHub ableitbar.** Issues mit Größe, Stufe und Labels, die Marker der Prüfurteile an PRs, Merges, Reverts und Vorfälle aus `merge_audit.py`, Commit-Trailer `Gebaut-von` und Kommentare mit dem Präfix `Eingriff:`. Diese Daten liegen schon zentral bei GitHub. Das Kit liest sie beim Sammeln für alle eingetragenen Projekte und legt Abzüge im Daten-Repo ab. Die CI muss dafür nirgends hinschreiben.
 
-**Nur lokal vorhanden.** Partnerläufe, Kontingentstände und Bremsentscheidungen (heute `~/.fabrik/usage.jsonl`), Laufzeiten des Gates und Zählwerte aus den Sitzungsverläufen von Claude und Partner. Die Kit-Skripte im Projekt schreiben sie als Ereignisse in einen lokalen Puffer und senden sie ins Daten-Repo.
+**Nur lokal vorhanden.** Partnerläufe mit Tokens, Punkten und Sitzungszahl, Kontingentstände, Bremsentscheidungen und das Zurücksetzen von Rundenbudgets (heute `~/.fabrik/usage.jsonl`), Laufzeiten des Gates und Zählwerte aus den Sitzungsverläufen von Claude und Partner. Die Kit-Skripte im Projekt schreiben sie als Ereignisse in einen lokalen Puffer und senden sie ins Daten-Repo.
 
 Eingriffe zählt heute niemand. Künftig schreibt der Leitstand bei jeder technischen Rettung einen Kommentar mit dem Präfix `Eingriff:` ans Issue. Das ist ein Satz im Skill, kein neues Werkzeug.
 
@@ -66,7 +66,7 @@ Daten-Repo + GitHub ── fabrik dashboard ──▶ Lagebild und Auswertung, l
 
 Gesendet wird am Ende jedes Bau- und Prüfschritts. Klappt das nicht, bleibt das Ereignis im Puffer und geht beim nächsten Mal mit. So funktioniert die Sammlung lokal und in geplanten Aufgaben.
 
-**Cloud-Sitzungen** schreiben nicht direkt ins Daten-Repo. Am Ende einer Cloud-Sitzung hängt das Kit den Puffer als Kommentar mit festem Präfix ans Issue des Auftrags, nur mit Zählwerten. Freitext lehnt der Formatprüfer ab. `fabrik daten sammeln` holt diese Kommentare ab und überträgt sie ins Daten-Repo. Ist das Projekt-Repo öffentlich, entfällt der Kommentar: Der Puffer wird verworfen, und es zählen nur die Daten, die ohnehin bei GitHub liegen. Direktes Schreiben aus der Cloud ins Daten-Repo ist eine spätere Erweiterung.
+**Cloud-Sitzungen** schreiben nicht direkt ins Daten-Repo. Am Ende einer Cloud-Sitzung hängt das Kit den Puffer als Kommentar mit festem Präfix ans Issue des Auftrags, nur mit Zählwerten. Freitext lehnt der Formatprüfer ab. `fabrik daten sammeln` holt diese Kommentare ab und überträgt sie ins Daten-Repo. `sammeln` übernimmt nur Puffer-Kommentare und Urteile von Konten mit Schreibrecht am Repo, nach derselben Regel wie die Prüfung. Ist das Projekt-Repo öffentlich, entfällt der Kommentar: Der Puffer wird verworfen, und es zählen nur die Daten, die ohnehin bei GitHub liegen. Direktes Schreiben aus der Cloud ins Daten-Repo ist eine spätere Erweiterung.
 
 ### Das Daten-Repo
 
@@ -88,16 +88,18 @@ Eine Zeile JSON je Ereignis. Erlaubt sind nur diese Felder, Text nur als Kennung
 | --- | --- |
 | `schema` | Version des Formats, beginnt bei 1 |
 | `zeit` | Zeitpunkt mit Zeitzone |
-| `ereignis` | `lauf_start`, `lauf_ende`, `bremse`, `gate`, `urteil`, `sitzung`, … |
+| `ereignis` | `lauf_start`, `lauf_ende`, `bremse`, `schnappschuss`, `zuruecksetzen`, `gate`, `urteil`, `sitzung`, … |
 | `projekt` | Kennung aus `projekte.yml` |
 | `issue`, `pr`, `scheibe` | Nummern und Scheibe `n/m` |
 | `rolle` | `bauen`, `pruefen`, `design`, `budget` |
 | `hersteller`, `modell`, `stufe` | z. B. `codex`, Modellname, `standard` oder `tief` |
-| `ergebnis` | z. B. `gruen`, `rot`, `APPROVE`, `CHANGES`, `warten` |
+| `ergebnis` | z. B. `gruen`, `rot`, `APPROVE`, `CHANGES`, `warten`, `verworfen` |
 | `dauer_s` | Sekunden |
-| `zaehler` | nur Zahlen, z. B. `werkzeugaufrufe`, `werkzeugfehler`, `abgelehnt` |
+| `zaehler` | nur Zahlen, z. B. `tokens`, `punkte`, `sitzungen`, `werkzeugaufrufe`, `werkzeugfehler`, `abgelehnt` |
 | `kontingent` | Prozent und Reset je Fenster |
 | `kit_version` | Version des Kits im Projekt |
+
+**Übernahme aus `usage.jsonl`.** Das lokale Protokoll enthält mehr, als gesendet werden darf. Beim Übertragen gilt: Aus dem Repo-Namen wird die Kennung aus `projekte.yml`. Ein Auftrag zählt nur über seine Issue-Nummer, frei vergebene Auftragsnamen (`--auftrag`) werden nicht übertragen. Begründungen und Ausgänge im Freitext werden auf Werte aus der festen Liste abgebildet oder weggelassen. Die lokale Datei bleibt, wie sie ist, denn die Obergrenzen je Auftrag rechnen mit ihr.
 
 ## Das Werkzeug
 
@@ -154,13 +156,19 @@ Später: Modell als Richter für auffällige Aufträge, ein fester Satz von Wied
 
 ## Entscheidungen
 
-Am 29. November 2026 entschieden:
+Entschieden am 29. November 2026:
 
 1. **Sammelstelle:** ein eigenes privates Daten-Repo je Nutzer.
 2. **Für wen:** eine Funktion für alle Nutzer des Kits, jeder sammelt nur für sich.
 3. **Lagebild auf Abruf:** `fabrik dashboard` erzeugt die Seite mit dem Stand des Aufrufs. Live später.
 4. **Kein Hosting:** Das Dashboard bleibt lokal.
 5. **Cloud-Sitzungen:** Puffer als Issue-Kommentar mit festem Präfix, abgeholt von `sammeln`. Bei öffentlichen Projekt-Repos kein Kommentar, nur die Daten bei GitHub zählen.
+
+Entschieden am 22. Dezember 2026:
+
+6. **Zuerst zwei Fragen:** Welches Modell und welche Stufe passt je Rolle, und prüft Claude allein schlechter als über Kreuz?
+7. **Sitzungsverläufe:** nur Zählwerte, keine Gesprächstexte.
+8. **Reibung:** zuerst nur aus festen Signalen. Ein Modell als Richter kommt später und nur für auffällige Aufträge.
 
 ## Quellen
 

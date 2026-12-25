@@ -21,6 +21,7 @@ from pathlib import Path
 if __name__ == "__main__":
     sys.dont_write_bytecode = True  # Der Start muss einen sauberen Arbeitsbaum vorfinden.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import codex_guard  # noqa: E402
 import fabrik_lib as lib  # noqa: E402
 import usage  # noqa: E402
 
@@ -289,7 +290,12 @@ def result(root, state, log, exit_path, quota):
     if code:
         print(f"Partner mit Exitcode {code} beendet. Log: {log}")
         with log.open(encoding="utf-8", errors="replace") as stream:
-            limit = any(lib.LIMIT_MESSAGE.search(line) for line in deque(stream, maxlen=20))
+            last = list(deque(stream, maxlen=20))
+        limit = any(lib.LIMIT_MESSAGE.search(line) for line in last)
+        hint = codex_guard.model_hint({"name": state["partner"]}, state.get("modell"),
+                                      state.get("stufe", "standard"), "".join(last))
+        if hint:
+            print(hint)
         limit = limit or lib.quota_exhausted(quota)
         if limit:
             print("Nutzungslimit erreicht.")

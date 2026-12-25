@@ -10,16 +10,82 @@ Solange die Hauptnummer 0 ist, kann jede Nebenversion (0.x) Inkompatibles mitbri
 
 ### Hinzugefügt
 
-- Tests gegen Zugangsdaten in eingecheckten Dateien und Commit-Texten sowie gegen andere als noreply-Adressen in Autor, Committer und Trailern. Die CI holt dafür die volle Historie.
-- PR-Vorlage mit Prüfliste zur Diskretion.
-- Konzept für die projektübergreifende Datensammlung (`docs/datensammlung.md`).
+- Konzept für die projektübergreifende Datensammlung mit Dashboard (`docs/datensammlung.md`). Noch nicht gebaut.
 
 ### Geändert
 
-- Diskretion geht in den Arbeitsregeln (`AGENTS.md`) allem anderen vor.
 - Die erste Woche gilt als bestanden, der Funktionsstopp ist aufgehoben.
+- Arbeitsregeln (`AGENTS.md`): Quellenangaben dürfen die Urheber öffentlicher Vorträge und Texte nennen.
+
+## 0.5.4 – 2026-12-25
+
+### Geändert
+
+- Skill `abnahme`: Ein Vorfall wird erst eingeordnet und diagnostiziert, dann gemeldet. Ein fehlgeschlagenes Verify wird genau einmal wiederholt, Ship nie. Bei abgebrochenem Ship, endgültig rotem Verify oder falschen Daten bleibt das Auftrags-Issue offen. Das Vorfall-Issue nennt genau einen vorgeschlagenen nächsten Schritt. In Issues und Kommentare kommen keine Rohausgaben.
+
+### Behoben
+
+- Kennt der Anbieter ein Modell aus `partner.yml` nicht mehr, melden Bau und Prüfung das klar. Bei Codex nennen sie die verfügbaren Modelle.
+
+## 0.5.3 – 2026-12-24
+
+### Behoben
+
+- `review.py reset` wartet, bis eine laufende Prüfung fertig ist. Deren Runde und Punkte zählen damit nicht mehr zum neuen Budget.
+- `review.py frei` erkennt einen geänderten Auftrag. Es prüft dann alles statt nur der neuen Commits, auch ohne neuen Commit. Die Grenze von drei Runden je Name bleibt.
+
+## 0.5.2 – 2026-12-24
+
+### Behoben
+
+- Ohne Issue erhält der Prüfer den ganzen PR-Text statt der ersten 3.000 Zeichen, denn dieser Text ist dann die Prüfgrundlage.
+- Der Stufen-Hook liest das Auftragsblatt immer aus dem Repo des PR, auch wenn der PR als Adresse eines anderen Repos angegeben ist.
+- Die Obergrenze je Prüfung misst das 5-Stunden-Fenster anhand seiner Dauer, so wie der Startwert.
+- Ein Zeilentrenner wie U+2028 im Auftragsnamen oder in der Antwort des Prüfers zerlegt den Datensatz nicht mehr. Der Verbrauch zählt damit zum Budget.
+- Der Prüfer erhält die bekannten Grenzen vollständig. Seit 0.5.0 war die Liste länger als der dafür vorgesehene Platz.
+
+## 0.5.1 – 2026-12-23
+
+### Behoben
+
+- Ein `APPROVE` gilt nicht mehr für den Merge, wenn sich danach das Auftragsblatt, das verknüpfte Issue oder, ohne Issue, der PR-Text ändert. Der Stufen-Hook sperrt, und `review.py` lässt für denselben Commit eine neue Prüfung zu.
+- Ein Prüflauf mit Unteragent wird auch dann verworfen, wenn nur dessen Sitzungsdatei vorliegt und die der Hauptsitzung fehlt.
+- Sucht der Prüfer nur nach dem Namen des Werkzeugs für Unteragenten, wird sein Lauf nicht mehr verworfen.
+- Wurde mit `--issue` geprüft, sperrt der Stufen-Hook den Merge, bis der PR-Text genau dieses Issue nennt (`Refs #N`). Eine neue Prüfung ist dafür nicht nötig. Das gilt auch für offene PRs mit einem Urteil aus 0.5.0.
+
+## 0.5.0 – 2026-12-23
+
+### Prüfläufe begrenzt
+
+- Prüfläufe mit Codex starten ohne Skills, Unteragenten, Apps und Plugins. Startet doch ein Unteragent oder fehlt die Sitzungsdatei, wird das Urteil verworfen.
+- Obergrenzen je Prüfung (600.000 Token und 8 Punkte des 5-Stunden-Fensters, Stufe tief 1.000.000 und 18) und je Auftrag (40 Punkte), änderbar unter `grenzen` in der Partnerdatei. Sie brechen einen laufenden Lauf ab; ein bereits fertiger zählt mit Warnung.
+- `review.py design` braucht ohne `--issue` die Angabe `--auftrag`.
+- Partnerprüfungen eines Rechners laufen nacheinander.
+- Jeder Lauf steht mit Token, Punkten und Sitzungszahl im Nutzungsprotokoll.
+- `review.py frei` prüft ohne PR, mit drei Runden je Name; Folgerunden sehen nur die neuen Commits.
+
+### Hinzugefügt
+
+- Tests gegen Zugangsdaten in eingecheckten Dateien und Commit-Texten sowie gegen andere als noreply-Adressen in Autor, Committer und Trailern. Die CI holt dafür die volle Historie.
+- PR-Vorlage mit Prüfliste zur Diskretion.
+
+### Geändert
+
+- Diskretion geht in den Arbeitsregeln (`AGENTS.md`) allem anderen vor, auch dem Funktionsstopp.
 - Vorgänger sind eingestellt. Entwickelt wird nur noch in diesem öffentlichen Repo.
 - `known_limits.md` ohne Verweise auf Issues eines nicht öffentlichen Repos.
+- Klarstellung im `AGENTS.md`-Block, in `pruefen` und im Konzept: `CHANGES` oder `ESCALATE` führt nie zum Merge. Merge und Ship nur aus Sitzungen, die im Projekt-Repo gestartet sind, weil der Stufen-Hook nur dort wirkt.
+- `known_limits.md` nennt drei Grenzen beim Eintragen eines Urteils.
+
+### Behoben
+
+- `review.py` trägt kein Urteil mehr ein, wenn sich das Auftragsblatt oder, ohne Auftragsblatt, der PR-Text während der Prüfung geändert hat.
+- Ohne Auftragsblatt führt ein geänderter PR-Text in der Folgerunde zur Gesamtprüfung.
+- Passen die Funde der Vorrunde nicht vollständig in den Prompt, folgt eine Gesamtprüfung statt einer gekürzten Fundliste.
+
+### Sicherheit
+
+- Prüfurteile, zurückgesetzte Runden und Eskalationen zählen nur noch von Konten mit Schreibrecht im Repo. Bisher galt jeder Kommentar mit passendem Marker, in einem öffentlichen Repo also auch der eines fremden Kontos. Betroffen sind alle Versionen bis 0.4.0. Wer das Kit in einem öffentlichen Repo nutzt, sollte `fabrik init` neu ausführen.
 
 ## 0.4.0 – 2026-11-27
 

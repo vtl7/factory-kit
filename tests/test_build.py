@@ -13,7 +13,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from helpers import KIT_SCRIPTS, RepoCase, git, lib, pr_json, quota_json
+from helpers import KIT_SCRIPTS, RepoCase, git, git_version, lib, pr_json, quota_json
 import build
 import review
 
@@ -31,7 +31,7 @@ case "$*" in
   'issue view 3 --json labels') printf '{"labels":%s}\\n' "${TEST_LABELS:-[]}" ;;
   'issue view 3 --json comments')
     if [ -s "$TEST_MARKER" ]; then
-      python3 -c 'import json, sys; print(json.dumps({"comments": [{"body": open(sys.argv[1]).read()}]}))' "$TEST_MARKER"
+      python3 -c 'import json, sys; print(json.dumps({"comments": [{"body": open(sys.argv[1]).read(), "authorAssociation": "OWNER", "author": {"login": "owner"}}]}))' "$TEST_MARKER"
     else
       echo '{}'
     fi ;;
@@ -162,12 +162,16 @@ esac
         for key, value, hidden in (("trailer.separators", "=:", False), ("core.commentString", "Co-", True),
                                    ("trailer.separators", "=", True)):
             with self.subTest(key=key, value=value):
+                if key == "core.commentString" and git_version() < (2, 45):
+                    self.skipTest("core.commentString braucht Git ab 2.45")
                 git(self.repo, "config", key, value)
-                self.set_partner("echo x > new-file")
-                self.start()
-                self.assertEqual("erkennt Git diese Trailer nicht" in self.finish(0), hidden)
-                git(self.repo, "config", "--unset", key)
-                (self.repo / "new-file").unlink()
+                try:
+                    self.set_partner("echo x > new-file")
+                    self.start()
+                    self.assertEqual("erkennt Git diese Trailer nicht" in self.finish(0), hidden)
+                finally:
+                    git(self.repo, "config", "--unset", key)
+                    (self.repo / "new-file").unlink(missing_ok=True)
 
     def test_failed_partner_with_changes_prints_commit_commands(self):
         self.set_partner("echo x > new-file; echo kaputt >&2; exit 17")
@@ -462,6 +466,14 @@ esac
             output = self.finish(code)
             self.assertIn(message, output)
             self.assertIn("17", output)
+
+    def test_unknown_model_is_named_after_a_failed_build(self):
+        error = '{"error":{"message":"The model `altes-modell` is gone","code":"model_not_found"}}'
+        self.set_partner(f"echo {shlex.quote(error)}; exit 1")
+        with self.partner.open("a") as stream:
+            stream.write("modelle:\n  standard: altes-modell\n")
+        self.start()
+        self.assertIn("Das Modell 'altes-modell' (Stufe standard) ist nicht verfügbar", self.finish(2))
 
     def test_usage_limit_only_in_last_twenty_lines(self):
         for lines_after, code in ((20, 2), (19, 14)):
