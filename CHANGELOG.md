@@ -8,6 +8,8 @@ Solange die Hauptnummer 0 ist, kann jede Nebenversion (0.x) Inkompatibles mitbri
 
 ## Unveröffentlicht
 
+## 0.5.5 – 2026-12-25
+
 ### Hinzugefügt
 
 - Konzept für die projektübergreifende Datensammlung mit Dashboard (`docs/datensammlung.md`). Noch nicht gebaut.
