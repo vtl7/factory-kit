@@ -215,6 +215,15 @@ class ModelAndBudgetTest(ReviewCase):
         self.assertEqual(code, 12, out)
         self.assertIn("Modell für den Subagenten: opus", out)
 
+    def test_unknown_model_is_named_before_the_claude_fallback(self):
+        error = "The 'einfach' model is not supported when using Codex with a ChatGPT account."
+        self.set_staged_partner(quota_json(), f"echo {shlex.quote(error)} >&2; exit 1")
+        code, out = self.call("run", "--pr", "7")
+        self.assertEqual(code, 3, out)
+        self.assertIn("Das Modell 'einfach' (Stufe standard) ist nicht verfügbar", out)
+        self.assertIn(str(self.partner), out)
+        self.assertIn("Modell für den Subagenten: sonnet", out)
+
     def test_risk_uses_base_config(self):
         git(self.repo, "reset", "--hard", "origin/main")
         override = "extra_categories:\n  sensitive: T3\nrisk:\n  sensitive:\n    - src/\n"

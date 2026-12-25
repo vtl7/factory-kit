@@ -31,6 +31,9 @@ POLL_S = 1.0
 # Codex meldet das Fensterende auf wenige Sekunden schwankend.
 WINDOW_TOLERANCE_S = 600
 SHELL_OPERATORS = re.compile(r"[;&|`\n]|\$\(")
+# API: model_not_found. Codex mit ChatGPT-Konto: "model is not supported".
+UNKNOWN_MODEL = re.compile(r"model_not_found|model is not supported when using"
+                           r"|model [`'\"][^`'\"]+[`'\"] does not exist", re.IGNORECASE)
 
 
 def applies(partner):
@@ -62,6 +65,34 @@ def limits(partner, stage):
     suffix = "_tief" if stage == "tief" else ""
     return {"tokens": values["tokens" + suffix], "punkte_pruefung": values["punkte_pruefung" + suffix],
             "punkte_auftrag": values["punkte_auftrag"]}
+
+
+def available_models():
+    """Models in the list Codex caches on this machine; empty if it cannot be read."""
+    try:
+        cache = json.loads((sessions_dir().parent / "models_cache.json").read_text(encoding="utf-8"))
+        return [str(m["slug"]) for m in cache["models"] if m.get("visibility") == "list"]
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return []
+
+
+def model_hint(partner, model, stage, output):
+    """Message for a failed run whose model the provider does not know, else None.
+
+    output is the error output of the run. Only its end counts, and it has to name the
+    configured model: a build log also holds whatever the partner read or wrote.
+    """
+    tail = "\n".join(output.rstrip().splitlines()[-20:])
+    if not UNKNOWN_MODEL.search(tail) or (model and model not in tail):
+        return None
+    name = f"Das Modell '{model}'" if model else "Das Modell im Partnerbefehl"
+    text = (f"{name} (Stufe {stage}) ist nicht verfügbar. Der Eintrag in {lib.partner_file()} "
+            "ist veraltet, dort unter 'modelle' oder im Befehl ein anderes eintragen.")
+    if applies(partner):
+        names = [slug for slug in available_models() if slug != model]
+        text += (f"\nVerfügbar laut Codex: {', '.join(names)}" if names
+                 else "\nDie verfügbaren Modelle zeigt '/model' in Codex.")
+    return text
 
 
 def _reenables(command):

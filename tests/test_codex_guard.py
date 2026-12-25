@@ -182,6 +182,27 @@ class GuardedRunTest(GuardCase):
                 self.assertEqual(self.call("run", "--pr", "7")[0], 2)
                 self.assertFalse(self.ran())
 
+    def test_model_hint_lists_the_models_codex_offers(self):
+        home = self.tmp / "codex-home"
+        home.mkdir(exist_ok=True)
+        partner = {"name": "codex"}
+        real = "The 'alt' model is not supported when using Codex with a ChatGPT account."
+        with mock.patch.dict(os.environ, CODEX_HOME=str(home)):
+            self.assertIn("'/model'", codex_guard.model_hint(partner, "alt", "tief", real))
+            (home / "models_cache.json").write_text(json.dumps({"models": [
+                {"slug": "neu", "visibility": "list"}, {"slug": "alt", "visibility": "list"},
+                {"slug": "intern", "visibility": "hide"}]}), encoding="utf-8")
+            for error in (real, "model_not_found: alt", "The model `alt` does not exist"):
+                with self.subTest(error=error):
+                    hint = codex_guard.model_hint(partner, "alt", "tief", error)
+                    self.assertTrue(hint.endswith("Verfügbar laut Codex: neu"), hint)
+            self.assertNotIn("neu", codex_guard.model_hint({"name": "anderer"}, "alt", "tief", real))
+            self.assertIn("im Partnerbefehl", codex_guard.model_hint(partner, None, "tief", real))
+        for error in ("Model metadata for `alt` not found.", "model_not_found: anderes",
+                      real + "\n" * 2 + "Zeile\n" * 20, "file alt.txt does not exist"):
+            with self.subTest(error=error):
+                self.assertIsNone(codex_guard.model_hint(partner, "alt", "tief", error))
+
     def test_guard_applies_to_codex_under_another_partner_name(self):
         self.partner.write_text("name: other\npruefen: codex exec -\nkontingent: 'true'\n", encoding="utf-8")
         self.assertEqual(self.call("run", "--pr", "7")[0], 0)
