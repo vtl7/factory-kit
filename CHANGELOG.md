@@ -8,6 +8,15 @@ Solange die Hauptnummer 0 ist, kann jede Nebenversion (0.x) Inkompatibles mitbri
 
 ## Unveröffentlicht
 
+### Hinzugefügt
+
+- Konzept für die projektübergreifende Datensammlung mit Dashboard (`docs/datensammlung.md`). Noch nicht gebaut.
+
+### Geändert
+
+- Die erste Woche gilt als bestanden, der Funktionsstopp ist aufgehoben.
+- Arbeitsregeln (`AGENTS.md`): Quellenangaben dürfen die Urheber öffentlicher Vorträge und Texte nennen.
+
 ## 0.5.4 – 2026-12-25
 
 ### Geändert
