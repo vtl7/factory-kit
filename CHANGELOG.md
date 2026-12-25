@@ -8,6 +8,10 @@ Solange die Hauptnummer 0 ist, kann jede Nebenversion (0.x) Inkompatibles mitbri
 
 ## Unveröffentlicht
 
+### Geändert
+
+- Skill `abnahme`: Ein Vorfall wird erst eingeordnet und diagnostiziert, dann gemeldet. Ein fehlgeschlagenes Verify wird genau einmal wiederholt, Ship nie. Bei abgebrochenem Ship, endgültig rotem Verify oder falschen Daten bleibt das Auftrags-Issue offen. Das Vorfall-Issue nennt genau einen vorgeschlagenen nächsten Schritt. In Issues und Kommentare kommen keine Rohausgaben.
+
 ## 0.5.3 – 2026-12-24
 
 ### Behoben
