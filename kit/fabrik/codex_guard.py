@@ -280,8 +280,10 @@ def _kill(process):
     process.wait()
 
 
-def run(command, root, prompt, timeout, token_limit, point_limit, start=None):
+def run(command, root, prompt, timeout, token_limit, point_limit, start=None, env=None):
     """Run one guarded review. Returns ((code, answer, stderr), report).
+
+    env is the environment of the partner, without credentials (see lib.partner_env).
 
     report["verworfen"] names why the answer must not count, or is None.
     report["ueberschritten"] names a cap that a finished run exceeded, or is None.
@@ -293,7 +295,7 @@ def run(command, root, prompt, timeout, token_limit, point_limit, start=None):
         reason = None
         with paths["in"].open("rb") as stdin, paths["out"].open("wb") as out, paths["err"].open("wb") as err:
             process = subprocess.Popen(["sh", "-c", guarded_command(command, root)], cwd=root,
-                                       stdin=stdin, stdout=out, stderr=err, start_new_session=True)
+                                       stdin=stdin, stdout=out, stderr=err, env=env, start_new_session=True)
             try:
                 while process.poll() is None:
                     time.sleep(POLL_S)

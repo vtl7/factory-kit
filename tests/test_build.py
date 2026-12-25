@@ -8,7 +8,7 @@ import subprocess
 import sys
 import time
 import unittest
-from contextlib import contextmanager, redirect_stderr
+from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -99,6 +99,35 @@ esac
                      "git commit", "Branches", "Push", "Testergebnis"):
             self.assertIn(part, prompt)
         self.assertIn("Kein Bau", self.call("status"))
+
+    # Reports only whether the test values arrived, so no real value ends up in a test report.
+    REPORT_ENV = ('for pair in GH_TOKEN=test-gh OPENAI_API_KEY=test-openai; do '
+                  'value=$(printenv "${pair%%=*}") && [ "$value" = "${pair#*=}" ] && echo "da ${pair%%=*}"; done; true')
+    SECRETS = {"GH_TOKEN": "test-gh", "OPENAI_API_KEY": "test-openai"}
+
+    def test_partner_builds_without_credentials_from_environment(self):
+        self.env.update(self.SECRETS)
+        self.set_partner(f"({self.REPORT_ENV}) > partner-env; echo fertig")
+        line = next(l for l in self.start().splitlines() if l.startswith("Zugangsdaten nicht"))
+        self.assertTrue("GH_TOKEN" in line and "OPENAI_API_KEY" not in line)
+        self.finish(0)
+        self.assertEqual((self.repo / "partner-env").read_text(), "da OPENAI_API_KEY\n")
+
+    def test_partner_reviews_without_credentials_from_environment(self):
+        partner = {"name": "testpartner", "pruefen": self.REPORT_ENV}
+        with mock.patch.dict(os.environ, {**self.SECRETS, "FABRIK_USAGE_LOG": str(self.usage_log)}), \
+                redirect_stdout(io.StringIO()):
+            code, out, _, _ = review.run_partner(self.repo, partner, "pruefen", "standard", "",
+                                                lib.read_quota(None, self.repo), 3)
+        self.assertEqual((code, out), (0, "da OPENAI_API_KEY\n"))
+
+    def test_quota_command_runs_without_credentials(self):
+        seen = self.repo.parent / "quota-env"
+        command = f"({self.REPORT_ENV}) > {shlex.quote(str(seen))}"
+        for partner, expected in (({}, "da OPENAI_API_KEY\n"), ({"umgebung_behalten": "kaputt"}, "")):
+            with self.subTest(partner=partner), mock.patch.dict(os.environ, self.SECRETS):
+                lib.read_quota(command, self.repo, partner)
+                self.assertEqual(seen.read_text(), expected)
 
     def test_commit_commands_without_trailers(self):
         self.set_partner("echo x > new-file")

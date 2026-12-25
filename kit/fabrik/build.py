@@ -31,7 +31,7 @@ def budget(root):
     for key, name in (("kontingent", partner.get("name")), ("claude_kontingent", "claude")):
         if name is None:
             continue
-        quota = lib.read_quota(partner.get(key), root)
+        quota = lib.read_quota(partner.get(key), root, partner)
         for window_key, title in (("fenster_5h", "5-Stunden-Fenster"), ("woche", "Woche")):
             window = quota[window_key]
             stand = "unbekannt"
@@ -140,7 +140,7 @@ def claude_build():
 def start(root, state_path, args):
     require_closed_build(state_path)
     partner = lib.load_partner()
-    quota = lib.read_quota((partner or {}).get("kontingent"), root)
+    quota = lib.read_quota((partner or {}).get("kontingent"), root, partner)
     with ExitStack() as locks:
         locks.enter_context(state_lock(state_path.parent))
         require_closed_build(state_path)
@@ -178,6 +178,7 @@ def launch(root, state_path, args, partner, quota, stage):
         raise lib.FabrikError("Das Arbeitsverzeichnis muss vor dem Bau sauber sein.")
     head = lib.git(["rev-parse", "HEAD"], cwd=root).strip()
     prompt = build_prompt(root, args)
+    env, removed = lib.partner_env(partner)
     # Die Shell wartet auf die Freigabe über stdin. Bei einem Startabbruch läuft kein Partner los.
     wrapper = ('read -r ready || exit 1\n'
                'sh -c "$1" < "/dev/fd/$2" >> "$4" 2>&1\n'
@@ -192,7 +193,7 @@ def launch(root, state_path, args, partner, quota, stage):
             worker = subprocess.Popen(["sh", "-c", wrapper, "build", command,
                                        str(source.fileno()), str(result_path), str(log_path)], stdin=subprocess.PIPE,
                                       pass_fds=(source.fileno(),), stdout=log, stderr=subprocess.STDOUT,
-                                      cwd=root, start_new_session=True)
+                                      cwd=root, env=env, start_new_session=True)
             with worker.stdin:
                 state = {"partner": partner["name"], "issue": args.issue, "slice": args.slice,
                          "head": head, "pid": worker.pid, "log": str(log_path),
@@ -211,6 +212,8 @@ def launch(root, state_path, args, partner, quota, stage):
                     state_path.unlink()
                     raise
     print(f"Modell: {model or 'unbekannt'}, Stufe: {stage}.")
+    if removed:
+        print(f"Zugangsdaten nicht an den Partner weitergegeben: {', '.join(removed)}.")
     print(f"Bau gestartet: {partner['name']}, Issue #{args.issue}, Scheibe {args.slice}, PID {worker.pid}.")
     return 0
 
@@ -327,7 +330,7 @@ def wait(root, state_path, state, seconds):
     except (lib.FabrikError, OSError, ValueError):
         partner = {}
     command = partner.get("kontingent") if partner.get("name") == state.get("partner") else None
-    quota = lib.read_quota(command, root)
+    quota = lib.read_quota(command, root, partner)
     with state_lock(state_path.parent):
         if not state_path.exists() or json.loads(state_path.read_text()) != state:
             raise lib.FabrikError("Das Ergebnis dieses Baus wurde bereits abgeholt.")

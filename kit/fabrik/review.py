@@ -574,7 +574,7 @@ def subagent(ctx, reason, slice_spec, pending):
 
 
 def partner_quota(partner, root):
-    quota = lib.read_quota(partner.get("kontingent"), root)
+    quota = lib.read_quota(partner.get("kontingent"), root, partner)
     if quota["fenster_5h"] or quota["woche"] or not codex_guard.applies(partner):
         return quota
     # Ohne eingebundenes Kit fehlt das Skript aus 'kontingent'. Die Bremse bleibt trotzdem an.
@@ -598,6 +598,9 @@ def run_partner(root, partner, role, stage, prompt, quota, issue, pr=None, name=
     command = lib.partner_command(partner, "pruefen", stage)
     model = lib.partner_setting(partner, "modelle", stage)
     print(f"Modell: {model or 'unbekannt'}, Stufe: {stage}.")
+    env, removed = lib.partner_env(partner)
+    if removed:
+        print(f"Zugangsdaten nicht an den Partner weitergegeben: {', '.join(removed)}.")
     job = review_job(issue, pr, name)
     guarded = codex_guard.applies(partner)
     extra, report = {"auftrag": job}, None
@@ -617,7 +620,7 @@ def run_partner(root, partner, role, stage, prompt, quota, issue, pr=None, name=
     try:
         if guarded:
             result, report = codex_guard.run(command, root, prompt, PARTNER_TIMEOUT_S, caps["tokens"],
-                                             point_limit, quota["fenster_5h"])
+                                             point_limit, quota["fenster_5h"], env=env)
             if seen is not None:
                 seen.update(report)
             extra.update({key: report[key] for key in
@@ -625,7 +628,8 @@ def run_partner(root, partner, role, stage, prompt, quota, issue, pr=None, name=
             outcome = (f"verworfen: {report['verworfen']}" if report["verworfen"]
                        else f"Exitcode {result[0]}")
         else:
-            result = lib.run(["sh", "-c", command], cwd=root, input_text=prompt, timeout=PARTNER_TIMEOUT_S)
+            result = lib.run(["sh", "-c", command], cwd=root, input_text=prompt, timeout=PARTNER_TIMEOUT_S,
+                             env=env)
             outcome = f"Exitcode {result[0]}"
     except subprocess.TimeoutExpired as exc:
         outcome = "Zeitlimit erreicht"

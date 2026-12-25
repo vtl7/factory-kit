@@ -245,6 +245,40 @@ def partner_setting(partner, key, stage):
     return None
 
 
+# Zugangsdaten bleiben beim Kit, nicht beim Partner: Der Partner baut und prüft ohne
+# Tokens, Passwörter und Schlüssel aus der Umgebung. Nur 'umgebung_behalten' kommt durch.
+SECRET_ENV = re.compile(r"TOKEN(?:_|$)|SECRETS?(?:_|$)|PASSWORD|PASSWD|CREDENTIAL|(?:^|_)KEY$"
+                        r"|(?:^|_)AUTH(?:_|$)|AUTHORIZATION|PRIVATE_?KEY|API_?KEY|PASSPHRASE|_(?:PASS|PWD|PAT)$", re.I)
+SECRET_ENV_EXACT = {"SSH_AUTH_SOCK", "GIT_ASKPASS", "SSH_ASKPASS", "SUDO_ASKPASS", "SSHPASS"}
+# Zugangsdaten im Wert: vor dem @ einer Adresse, als Parameter wie password=…, als Kopfzeile oder Schlüssel
+SECRET_VALUE = re.compile(r"://[^/\s:@]*:[^/\s@]+@|https?://[^/\s@]+@"
+                          r"|(?:^|[?&;\s-])[\w.-]*(?:password|passwd|pwd|token|secret|credential|api[_-]?key|access[_-]?key|account[_-]?key"
+                          r"|signature|sig)\s*=\s*[^&;\s]|authorization\s*:"
+                          r"|(?:^|[\s\"'])[\w-]*(?:api[_-]?key|token|secret|password)[\"']?\s*:\s*\S|^\s*bearer\s+\S|BEGIN [A-Z ]*PRIVATE KEY", re.I)
+# Git-Einstellungen aus der Umgebung können Anmeldungen in vielen Formen enthalten. Sie entfallen immer,
+# auch wenn 'umgebung_behalten' sie nennt. GIT_CONFIG_GLOBAL und GIT_CONFIG_SYSTEM nennen nur eine Datei und bleiben.
+GIT_SETTING_ENV = re.compile(r"GIT_CONFIG_(?:COUNT|PARAMETERS|KEY_|VALUE_)")
+DEFAULT_ENV_KEEP = ("OPENAI_API_KEY", "CODEX_API_KEY")
+
+
+def partner_env(partner, environ=None):
+    """Umgebung für den Partnerlauf ohne Zugangsdaten. Gibt (env, entfernte Namen) zurück."""
+    environ = dict(os.environ if environ is None else environ)
+    keep = partner.get("umgebung_behalten")
+    if keep is None:
+        keep = list(DEFAULT_ENV_KEEP)
+    if not isinstance(keep, list) or not all(isinstance(k, str) for k in keep):
+        raise FabrikError(f"Für Partner {partner.get('name')}: 'umgebung_behalten' muss eine Liste von Namen sein.")
+    removed = []
+    for name, value in environ.items():
+        # A proxy address may carry a login without a scheme in front.
+        if GIT_SETTING_ENV.match(name) or name not in keep and (
+                name.upper() in SECRET_ENV_EXACT or SECRET_ENV.search(name) or SECRET_VALUE.search(value)
+                or name.upper().endswith("_PROXY") and "@" in value):
+            removed.append(name)
+    return {name: value for name, value in environ.items() if name not in removed}, sorted(removed)
+
+
 def partner_command(partner, role, stage):
     command = partner.get(role)
     if not isinstance(command, str) or not command.strip():
@@ -265,13 +299,18 @@ def claude_model(stage):
     return "opus" if stage == "tief" else "sonnet"
 
 
-def read_quota(command, root):
+def read_quota(command, root, partner=None):
+    """Read a quota without credentials: the command may run a file that the partner has changed."""
     if not isinstance(command, str) or not command:
         return parse_quota("")
     try:
+        env, _ = partner_env(partner or {})
+    except FabrikError:
+        env, _ = partner_env({"umgebung_behalten": []})
+    try:
         with subprocess.Popen(["sh", "-c", command], cwd=root, stdin=subprocess.DEVNULL,
                               stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                              start_new_session=True) as worker:
+                              env=env, start_new_session=True) as worker:
             try:
                 output, _ = worker.communicate(timeout=QUOTA_TIMEOUT_S)
                 if worker.returncode == 0:
@@ -456,15 +495,16 @@ def path_matches(path, patterns):
 
 # --- Processes -----------------------------------------------------------------------
 
-def _run_impl(args, cwd=None, input_text=None, timeout=None):
+def _run_impl(args, cwd=None, input_text=None, timeout=None, env=None):
     done = subprocess.run(args, cwd=cwd, input=input_text, capture_output=True, text=True,
-                          timeout=timeout)
+                          timeout=timeout, env=env)
     return done.returncode, done.stdout, done.stderr
 
 
-def run(args, cwd=None, input_text=None, timeout=None):
+def run(args, cwd=None, input_text=None, timeout=None, env=None):
     """Run a command and return (returncode, stdout, stderr). Tests replace _run_impl."""
-    return _run_impl(args, cwd=cwd, input_text=input_text, timeout=timeout)
+    extra = {"env": env} if env is not None else {}
+    return _run_impl(args, cwd=cwd, input_text=input_text, timeout=timeout, **extra)
 
 
 def gh(args, cwd=None, input_text=None):

@@ -22,6 +22,7 @@ mode = os.environ.get("FAKE_MODE", "ok")
 box = Path(os.environ["FAKE_BOX"])
 (box / "argv").write_text(json.dumps(sys.argv[1:]))
 (box / "stdin").write_text(sys.stdin.read())
+(box / "env").write_text(json.dumps(sorted(os.environ)))
 sessions = Path(os.environ["CODEX_HOME"]) / "sessions" / "2026" / "01" / "01"
 sessions.mkdir(parents=True, exist_ok=True)
 
@@ -95,6 +96,15 @@ class GuardedRunTest(GuardCase):
         entry = self.ended()[-1]
         self.assertEqual((entry["sitzungen"], entry["punkte"], entry["auftrag"]), (1, 0, "#3"))
         self.assertEqual(entry["tokens"]["eingabe"], 1000)
+
+    def test_partner_runs_without_credentials(self):
+        with mock.patch.dict(os.environ, GH_TOKEN="t", OPENAI_API_KEY="k", SSH_AUTH_SOCK="/s"):
+            code, out = self.call("run", "--pr", "7")
+        self.assertEqual(code, 0, out)
+        names = json.loads((self.box / "env").read_text())
+        self.assertIn("OPENAI_API_KEY", names)
+        self.assertNotIn("GH_TOKEN", names)
+        self.assertNotIn("SSH_AUTH_SOCK", names)
 
     def test_subagent_run_is_stopped_and_gives_no_verdict(self):
         with mock.patch.dict(os.environ, FAKE_MODE="subagent"):

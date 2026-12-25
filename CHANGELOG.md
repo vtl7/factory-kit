@@ -8,6 +8,10 @@ Solange die Hauptnummer 0 ist, kann jede Nebenversion (0.x) Inkompatibles mitbri
 
 ## Unveröffentlicht
 
+### Hinzugefügt
+
+- Der Partner erhält beim Bauen und Prüfen keine Zugangsdaten aus der Umgebung (Tokens, Passwörter, Schlüssel, Anmeldedaten, SSH-Agent, Adressen mit eingebetteten Zugangsdaten) und nie Git-Einstellungen aus der Umgebung (`GIT_CONFIG_COUNT`, `_KEY_*`, `_VALUE_*`, `_PARAMETERS`). Ausnahmen für die übrigen nennt `umgebung_behalten` in `partner.yml`, ohne Eintrag `OPENAI_API_KEY` und `CODEX_API_KEY`. Bau und Prüfung nennen die entfernten Namen. Die Befehle `kontingent` und `claude_kontingent` laufen mit derselben Umgebung.
+
 ### Geändert
 
 - Skill `abnahme`: Ein Vorfall wird erst eingeordnet und diagnostiziert, dann gemeldet. Ein fehlgeschlagenes Verify wird genau einmal wiederholt, Ship nie. Bei abgebrochenem Ship, endgültig rotem Verify oder falschen Daten bleibt das Auftrags-Issue offen. Das Vorfall-Issue nennt genau einen vorgeschlagenen nächsten Schritt. In Issues und Kommentare kommen keine Rohausgaben.

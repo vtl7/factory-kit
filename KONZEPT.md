@@ -13,6 +13,7 @@ Die guten Ideen einer vorher eigenständig betriebenen Software-Fabrik bleiben, 
 - **Bau-Sitzungen:** je Teilauftrag eine Sitzung mit eigenem Worktree. Sie öffnet den PR, merged ihn und schließt das Issue nach der Abnahme.
 - **Ablauf-Skills:** `auftrag`, `bauen`, `pruefen`, `abnahme`, je höchstens etwa 40 Anweisungen.
 - **Harte Sperren:** Gate-Skript, Risiko-Skript, Stufen-Hook, CI-Workflow.
+- **Zugangsdaten beim Kit, nicht beim Partner:** Der Partner baut und prüft ohne Tokens und Schlüssel aus der Umgebung. Durch kommt nur, was `umgebung_behalten` nennt.
 - **Geplante Aufgaben:** Nachtschicht und Morgenbericht. Sie kommen nach dem Kern.
 
 ## Ablauf eines Auftrags

@@ -1,3 +1,5 @@
+import os
+import subprocess
 import unittest
 
 from helpers import lib, verdict_comment
@@ -152,6 +154,82 @@ class TextTest(unittest.TestCase):
         self.assertEqual(lib.stage_max("T1", None, "T3", "T0"), "T3")
         self.assertEqual(lib.label_stage(["bug", "T2"]), "T2")
         self.assertIsNone(lib.label_stage(["bug"]))
+
+
+class PartnerEnvTest(unittest.TestCase):
+    ENV = {"PATH": "/bin", "HOME": "/home/x", "GH_TOKEN": "t", "GITHUB_TOKEN": "t",
+           "ANTHROPIC_API_KEY": "k", "OPENAI_API_KEY": "k", "DB_PASSWORD": "p",
+           "AWS_SECRET_ACCESS_KEY": "s", "SSH_AUTH_SOCK": "/s", "NPM_AUTH_TOKEN": "t",
+           "GOOGLE_APPLICATION_CREDENTIALS": "/c", "GIT_AUTHOR_NAME": "a", "HTTPS_PROXY": "h",
+           "MONKEY": "m", "KEYBOARD": "k", "MAX_THINKING_TOKENS": "1",
+           "CLIENT_SECRETS_FILE": "/f", "SESSION_TOKEN_FILE": "/f"}
+
+    def test_removes_secrets_and_keeps_the_rest(self):
+        env, removed = lib.partner_env({"name": "p"}, self.ENV)
+        self.assertEqual(removed, ["ANTHROPIC_API_KEY", "AWS_SECRET_ACCESS_KEY", "CLIENT_SECRETS_FILE",
+                                   "DB_PASSWORD", "GH_TOKEN", "GITHUB_TOKEN",
+                                   "GOOGLE_APPLICATION_CREDENTIALS", "NPM_AUTH_TOKEN",
+                                   "SESSION_TOKEN_FILE", "SSH_AUTH_SOCK"])
+        self.assertEqual(sorted(env), ["GIT_AUTHOR_NAME", "HOME", "HTTPS_PROXY", "KEYBOARD",
+                                       "MAX_THINKING_TOKENS", "MONKEY", "OPENAI_API_KEY", "PATH"])
+
+    def test_recognises_short_names(self):
+        secret = {name: "x" for name in ("MYSQL_PWD", "DB_PASS", "GITHUB_PAT", "SSH_PASSPHRASE", "APIKEY", "MY_API_KEYS")}
+        plain = {name: "/x" for name in ("PWD", "OLDPWD", "COMPASS", "PATH", "PATTERN", "GIT_PATH")}
+        kept, removed = lib.partner_env({"name": "p"}, {**secret, **plain})
+        self.assertEqual((sorted(kept), removed), (sorted(plain), sorted(secret)))
+
+    def test_removes_addresses_with_credentials(self):
+        env = {"DATABASE_URL": "postgres://app:geheim@example.com/x", "HTTPS_PROXY": "http://u:p@example.com:8080",
+               "INDEX_URL": "https://wert@example.com/simple",
+               "PG_URL": "postgresql://example.com/app?user=app&password=beispiel",
+               "PG_DSN": "host=example.com password=beispiel", "SIGNED": "https://example.com/f?X-Amz-Signature=ab",
+               "HTTP_PROXY": "http://proxy.example.com:8080",
+               "REPO": "ssh://git@example.com/o/r", "PAGE": "https://example.com/a:b@c?design=1",
+               "FLAGS": "--max-tokens=5 -Dkey=1"}
+        kept, removed = lib.partner_env({"name": "p"}, env)
+        self.assertEqual(removed, ["DATABASE_URL", "HTTPS_PROXY", "INDEX_URL", "PG_DSN", "PG_URL", "SIGNED"])
+        self.assertEqual(sorted(kept), ["FLAGS", "HTTP_PROXY", "PAGE", "REPO"])
+        kept, _ = lib.partner_env({"name": "p", "umgebung_behalten": ["HTTPS_PROXY"]}, env)
+        self.assertIn("HTTPS_PROXY", kept)
+
+    def test_removes_proxy_login_without_scheme(self):
+        env = {"HTTPS_PROXY": "demo:wert@example.com:8080", "http_proxy": "demo@example.com", "NO_PROXY": "example.com"}
+        self.assertEqual(lib.partner_env({"name": "p"}, env), ({"NO_PROXY": "example.com"}, ["HTTPS_PROXY", "http_proxy"]))
+
+    GIT_SETTINGS = {"GIT_CONFIG_COUNT": "+1", "GIT_CONFIG_KEY_0": "http.proxy",
+                    "GIT_CONFIG_VALUE_0": "demo:wert@example.com:8080"}
+
+    def test_git_settings_are_removed_as_a_whole(self):
+        plain = {"GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1"}
+        env = {**self.GIT_SETTINGS, "GIT_CONFIG_PARAMETERS": "'user.name=a'", **plain}
+        self.assertEqual(lib.partner_env({"name": "p"}, env),
+                         (plain, ["GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_PARAMETERS",
+                                  "GIT_CONFIG_VALUE_0"]))
+
+    def test_git_settings_cannot_be_kept(self):
+        env = {**self.GIT_SETTINGS, "GIT_CONFIG_PARAMETERS": "'user.name=a'", "GIT_CONFIG_KEY_00": "user.name"}
+        self.assertEqual(lib.partner_env({"name": "p", "umgebung_behalten": list(env)}, env), ({}, sorted(env)))
+
+    def test_removes_headers_and_private_keys(self):
+        secret = {"HTTP_AUTHORIZATION": "Bearer wert", "HTTP_PROXY_AUTHORIZATION": "Basic wert",
+                  "DEMO_HEADER": "Bearer wert", "HEADER": "X-API-Key: demo", "HEADER_LOWER": "x-api-key:demo",
+                  "HEADER_SLASH": "X-API-Key: /w==", "HEADER_TIGHT": "X-API-Key://8=",
+                  "HEADERS": "Accept: text/plain\nPrivate-Token: demo", "OPTIONS": '{"api_key": "demo"}', "SSHPASS": "x",
+                  "SIGNING_PRIVATE_KEY_PEM": "x",
+                  "DEMO_PEM": "BEGIN DEMO PRIVATE KEY"}
+        plain = {"GIT_AUTHOR_EMAIL": "a@example.com", "AUTHORS": "a", "NOTE": "for the bearer", "SEARCH_PATH": "/opt/my-token:/bin",
+                 "LIMITS": "max-tokens: 5"}
+        self.assertEqual(lib.partner_env({"name": "p"}, {**secret, **plain}), (plain, sorted(secret)))
+
+    def test_keep_list_replaces_default(self):
+        env, removed = lib.partner_env({"name": "p", "umgebung_behalten": ["GH_TOKEN"]}, self.ENV)
+        self.assertIn("GH_TOKEN", env)
+        self.assertIn("OPENAI_API_KEY", removed)
+
+    def test_invalid_keep_list(self):
+        with self.assertRaises(lib.FabrikError):
+            lib.partner_env({"name": "p", "umgebung_behalten": "GH_TOKEN"}, self.ENV)
 
 
 if __name__ == "__main__":

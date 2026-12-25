@@ -300,12 +300,12 @@ class ModelAndBudgetTest(ReviewCase):
         limited = lib.parse_quota(quota_json(90))
         run = self.fake
 
-        def run_with_failure(args, cwd=None, input_text=None, timeout=None):
+        def run_with_failure(args, cwd=None, input_text=None, timeout=None, env=None):
             if input_text and args == ["sh", "-c", "false"]:
                 if timed_out:
                     raise subprocess.TimeoutExpired(args, timeout)
                 return 1, "", "Fehler beim Partner"
-            return run(args, cwd=cwd, input_text=input_text, timeout=timeout)
+            return run(args, cwd=cwd, input_text=input_text, timeout=timeout, env=env)
 
         self.fake = run_with_failure
         for timed_out in (False, True):
