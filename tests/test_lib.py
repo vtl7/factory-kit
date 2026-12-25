@@ -207,34 +207,19 @@ class PartnerEnvTest(unittest.TestCase):
                          (plain, ["GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_PARAMETERS",
                                   "GIT_CONFIG_VALUE_0"]))
 
-    def test_git_settings_pass_only_if_all_names_are_kept(self):
-        names = list(self.GIT_SETTINGS)
-        self.assertEqual(lib.partner_env({"name": "p", "umgebung_behalten": names}, self.GIT_SETTINGS),
-                         (self.GIT_SETTINGS, []))
-        for blocked in names:
-            keep = [name for name in names if name != blocked]
-            kept, removed = lib.partner_env({"name": "p", "umgebung_behalten": keep}, self.GIT_SETTINGS)
-            self.assertNotIn(blocked, kept)
-            self.assertIn("GIT_CONFIG_COUNT", removed)
-            done = subprocess.run(["git", "config", "--get", "http.proxy"], capture_output=True, text=True,
-                                  env={"PATH": os.environ["PATH"], "GIT_CONFIG_GLOBAL": "/dev/null", **kept})
-            self.assertEqual((done.returncode, done.stdout, done.stderr), (1, "", ""))
-
-    def test_git_setting_beyond_the_count_is_no_gap(self):
-        for extra in ("GIT_CONFIG_KEY_1", "GIT_CONFIG_KEY_00", "GIT_CONFIG_VALUE_" + "9" * 5000):
-            env = {**self.GIT_SETTINGS, extra: "user.name"}
-            self.assertEqual(lib.partner_env({"name": "p", "umgebung_behalten": list(self.GIT_SETTINGS)}, env),
-                             (self.GIT_SETTINGS, [extra]))
+    def test_git_settings_cannot_be_kept(self):
+        env = {**self.GIT_SETTINGS, "GIT_CONFIG_PARAMETERS": "'user.name=a'", "GIT_CONFIG_KEY_00": "user.name"}
+        self.assertEqual(lib.partner_env({"name": "p", "umgebung_behalten": list(env)}, env), ({}, sorted(env)))
 
     def test_removes_headers_and_private_keys(self):
         secret = {"HTTP_AUTHORIZATION": "Bearer wert", "HTTP_PROXY_AUTHORIZATION": "Basic wert",
                   "DEMO_HEADER": "Bearer wert", "HEADER": "X-API-Key: demo", "HEADER_LOWER": "x-api-key:demo",
-                  "HEADER_SLASH": "X-API-Key: /w==", "HEADER_TIGHT": "Private-Token:/w==",
+                  "HEADER_SLASH": "X-API-Key: /w==", "HEADER_TIGHT": "X-API-Key://8=",
                   "HEADERS": "Accept: text/plain\nPrivate-Token: demo", "OPTIONS": '{"api_key": "demo"}', "SSHPASS": "x",
                   "SIGNING_PRIVATE_KEY_PEM": "x",
                   "DEMO_PEM": "BEGIN DEMO PRIVATE KEY"}
         plain = {"GIT_AUTHOR_EMAIL": "a@example.com", "AUTHORS": "a", "NOTE": "for the bearer", "SEARCH_PATH": "/opt/my-token:/bin",
-                 "LIMITS": "max-tokens: 5", "SOURCE": "token://example.com/a"}
+                 "LIMITS": "max-tokens: 5"}
         self.assertEqual(lib.partner_env({"name": "p"}, {**secret, **plain}), (plain, sorted(secret)))
 
     def test_keep_list_replaces_default(self):

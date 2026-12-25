@@ -254,12 +254,10 @@ SECRET_ENV_EXACT = {"SSH_AUTH_SOCK", "GIT_ASKPASS", "SSH_ASKPASS", "SUDO_ASKPASS
 SECRET_VALUE = re.compile(r"://[^/\s:@]*:[^/\s@]+@|https?://[^/\s@]+@"
                           r"|(?:^|[?&;\s-])[\w.-]*(?:password|passwd|pwd|token|secret|credential|api[_-]?key|access[_-]?key|account[_-]?key"
                           r"|signature|sig)\s*=\s*[^&;\s]|authorization\s*:"
-                          r"|(?:^|[\s\"'])[\w-]*(?:api[_-]?key|token|secret|password)[\"']?\s*:(?!//)\s*\S|^\s*bearer\s+\S|BEGIN [A-Z ]*PRIVATE KEY", re.I)
-# Git-Einstellungen aus der Umgebung können Anmeldungen in vielen Formen enthalten und bleiben ganz weg.
-# GIT_CONFIG_GLOBAL und GIT_CONFIG_SYSTEM nennen nur eine Datei und bleiben.
-GIT_SETTING_ENV = re.compile(r"GIT_CONFIG_(?:COUNT|PARAMETERS|(?:KEY|VALUE)_\d+)$")
-# Nur diese Schreibweise der Nummer fragt Git ab, also nicht KEY_00.
-GIT_SETTING_INDEX = re.compile(r"GIT_CONFIG_(?:KEY|VALUE)_(0|[1-9][0-9]{0,8})$")
+                          r"|(?:^|[\s\"'])[\w-]*(?:api[_-]?key|token|secret|password)[\"']?\s*:\s*\S|^\s*bearer\s+\S|BEGIN [A-Z ]*PRIVATE KEY", re.I)
+# Git-Einstellungen aus der Umgebung können Anmeldungen in vielen Formen enthalten. Sie entfallen immer,
+# auch wenn 'umgebung_behalten' sie nennt. GIT_CONFIG_GLOBAL und GIT_CONFIG_SYSTEM nennen nur eine Datei und bleiben.
+GIT_SETTING_ENV = re.compile(r"GIT_CONFIG_(?:COUNT|PARAMETERS|KEY_|VALUE_)")
 DEFAULT_ENV_KEEP = ("OPENAI_API_KEY", "CODEX_API_KEY")
 
 
@@ -274,19 +272,10 @@ def partner_env(partner, environ=None):
     removed = []
     for name, value in environ.items():
         # A proxy address may carry a login without a scheme in front.
-        if name not in keep and (name.upper() in SECRET_ENV_EXACT or SECRET_ENV.search(name)
-                                 or GIT_SETTING_ENV.match(name) or SECRET_VALUE.search(value)
-                                 or name.upper().endswith("_PROXY") and "@" in value):
+        if GIT_SETTING_ENV.match(name) or name not in keep and (
+                name.upper() in SECRET_ENV_EXACT or SECRET_ENV.search(name) or SECRET_VALUE.search(value)
+                or name.upper().endswith("_PROXY") and "@" in value):
             removed.append(name)
-    # Without the count git ignores the numbered settings, with a gap in them it fails.
-    numbers = [int(match[1]) for match in map(GIT_SETTING_INDEX.match, removed) if match]
-    if "GIT_CONFIG_COUNT" in environ and "GIT_CONFIG_COUNT" not in removed and numbers:
-        try:
-            gap = min(numbers) < int(environ["GIT_CONFIG_COUNT"])
-        except ValueError:
-            gap = True
-        if gap:
-            removed.append("GIT_CONFIG_COUNT")
     return {name: value for name, value in environ.items() if name not in removed}, sorted(removed)
 
 
