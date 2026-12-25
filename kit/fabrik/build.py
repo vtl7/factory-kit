@@ -197,7 +197,7 @@ def launch(root, state_path, args, partner, quota, stage):
             with worker.stdin:
                 state = {"partner": partner["name"], "issue": args.issue, "slice": args.slice,
                          "head": head, "pid": worker.pid, "log": str(log_path),
-                         "stufe": stage, "modell": model}
+                         "stufe": stage, "modell": model, "beginn": time.time()}
                 staged = state_path.with_suffix(".tmp")
                 staged.write_text(json.dumps(state), encoding="utf-8")
                 staged.replace(state_path)
@@ -316,6 +316,16 @@ def result(root, state, log, exit_path, quota):
     return 0
 
 
+def build_seconds(state, log, exit_path):
+    """Seconds until the partner finished, not until its result was fetched. None if unknown."""
+    try:
+        # Ohne Exitdatei zählt die letzte Ausgabe des Partners.
+        end = (exit_path if exit_path.exists() else log).stat().st_mtime
+        return round(max(0, end - state["beginn"]), 1)
+    except (KeyError, OSError, TypeError):
+        return None
+
+
 def wait(root, state_path, state, seconds):
     log = Path(state["log"])
     deadline = time.monotonic() + seconds
@@ -341,7 +351,8 @@ def wait(root, state_path, state, seconds):
         code = result(root, state, log, exit_path, quota)
         usage.log(root, "lauf_ende", state.get("partner"), "bauen", quota,
                   state.get("modell"), state.get("stufe", "standard"), issue=state.get("issue"),
-                  decision=f"Exitcode {code}")
+                  decision=f"Exitcode {code}", duration=build_seconds(state, log, exit_path),
+                  slice_spec=state.get("slice"))
         state_path.unlink()
         exit_path.unlink(missing_ok=True)
         return code

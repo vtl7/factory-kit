@@ -66,7 +66,7 @@ class InitTest(InitCase):
         for name in ("auftrag", "bauen", "pruefen", "abnahme"):
             self.assertTrue((self.repo / f".claude/skills/{name}/SKILL.md").is_file())
         for script in ("build.py", "gate.py", "risk.py", "stage_hook.py", "review.py", "merge_audit.py",
-                       "fabrik_lib.py", "usage.py", "VERSION", "known_limits.md"):
+                       "fabrik_lib.py", "usage.py", "events.py", "VERSION", "known_limits.md"):
             self.assertTrue((self.repo / ".claude/fabrik" / script).is_file(), script)
         self.assertEqual(config["commit_trailers"], [])
         self.assertIn("Head-Commit", self.read(".claude/fabrik/known_limits.md"))
