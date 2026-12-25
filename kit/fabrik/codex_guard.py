@@ -311,40 +311,52 @@ def _kill(process):
     process.wait()
 
 
+def _measure(thread_id, start, started):
+    report = inspect(thread_id, started)
+    report["punkte"] = points(report, start, started)
+    report["punkte_untergrenze"] = report["punkte"] is not None and not _usable(start, started)
+    report["ueberschritten"] = None
+    return report
+
+
 def run(command, root, prompt, timeout, token_limit, point_limit, start=None):
     """Run one guarded review. Returns ((code, answer, stderr), report).
 
     report["verworfen"] names why the answer must not count, or is None.
     report["ueberschritten"] names a cap that a finished run exceeded, or is None.
+    On Ctrl+C the KeyboardInterrupt carries the consumption so far as its .report.
     """
     started = time.time()
     with tempfile.TemporaryDirectory(prefix="fabrik-pruefung-") as tmp:
         paths = {name: Path(tmp) / name for name in ("in", "out", "err")}
         paths["in"].write_text(prompt, encoding="utf-8")
         reason = None
-        with paths["in"].open("rb") as stdin, paths["out"].open("wb") as out, paths["err"].open("wb") as err:
-            process = subprocess.Popen(["sh", "-c", guarded_command(command, root)], cwd=root,
-                                       stdin=stdin, stdout=out, stderr=err, start_new_session=True)
-            try:
-                while process.poll() is None:
-                    time.sleep(POLL_S)
-                    if process.poll() is not None:
-                        break  # finished while we slept: the final check decides
-                    thread_id = _events(paths["out"].read_text(encoding="utf-8", errors="replace"))[0]
-                    reason = _breach(inspect(thread_id, started), start, started, token_limit, point_limit)
-                    if not reason and time.time() - started > timeout:
-                        reason = f"Zeitlimit von {timeout} Sekunden"
-                    if reason:
+        try:
+            with paths["in"].open("rb") as stdin, paths["out"].open("wb") as out, paths["err"].open("wb") as err:
+                process = subprocess.Popen(["sh", "-c", guarded_command(command, root)], cwd=root,
+                                           stdin=stdin, stdout=out, stderr=err, start_new_session=True)
+                try:
+                    while process.poll() is None:
+                        time.sleep(POLL_S)
+                        if process.poll() is not None:
+                            break  # finished while we slept: the final check decides
+                        thread_id = _events(paths["out"].read_text(encoding="utf-8", errors="replace"))[0]
+                        reason = _breach(inspect(thread_id, started), start, started, token_limit, point_limit)
+                        if not reason and time.time() - started > timeout:
+                            reason = f"Zeitlimit von {timeout} Sekunden"
+                        if reason:
+                            _kill(process)
+                finally:
+                    if process.poll() is None:
                         _kill(process)
-            finally:
-                if process.poll() is None:
-                    _kill(process)
-        thread_id, answer, errors = _events(paths["out"].read_text(encoding="utf-8", errors="replace"))
-        stderr = paths["err"].read_text(encoding="utf-8", errors="replace")
-    report = inspect(thread_id, started)
-    report["punkte"] = points(report, start, started)
-    report["punkte_untergrenze"] = report["punkte"] is not None and not _usable(start, started)
-    report["ueberschritten"] = None
+            thread_id, answer, errors = _events(paths["out"].read_text(encoding="utf-8", errors="replace"))
+            stderr = paths["err"].read_text(encoding="utf-8", errors="replace")
+            report = _measure(thread_id, start, started)
+        except KeyboardInterrupt as exc:
+            # The quota is spent even without a verdict: hand it to the caller's budget.
+            out = paths["out"].read_text(encoding="utf-8", errors="replace") if paths["out"].exists() else ""
+            exc.report = _measure(_events(out)[0], start, started)
+            raise
     code = process.returncode
     if not reason and code == 0:
         # A finished run keeps its answer even if it ended above a limit: the quota is spent.

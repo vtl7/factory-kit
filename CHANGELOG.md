@@ -17,6 +17,10 @@ Solange die Hauptnummer 0 ist, kann jede Nebenversion (0.x) Inkompatibles mitbri
 - Die erste Woche gilt als bestanden, der Funktionsstopp ist aufgehoben.
 - Arbeitsregeln (`AGENTS.md`): Quellenangaben dürfen die Urheber öffentlicher Vorträge und Texte nennen.
 
+### Behoben
+
+- Wird ein Codex-Prüflauf mit Strg+C abgebrochen, zählt sein bis dahin gemeldeter Verbrauch zum Budget des Auftrags.
+
 ## 0.5.4 – 2026-12-25
 
 ### Geändert

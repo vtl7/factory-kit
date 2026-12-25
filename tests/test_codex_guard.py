@@ -258,6 +258,27 @@ class GuardedRunTest(GuardCase):
         self.call("reset", "--issue", "3", "--reason", "neu")
         self.assertEqual(usage.spent_points(self.repo, "#3"), 0)
 
+    def test_interrupted_runs_count_towards_the_job_budget(self):
+        self.partner.write_text("name: codex\npruefen: codex exec -\nkontingent: \"echo '%s'\"\n"
+                                "grenzen:\n  punkte_auftrag: 4\n" % quota_json(1), encoding="utf-8")
+
+        def interrupt(report, *_):
+            if report["tokens"]:
+                raise KeyboardInterrupt  # Ctrl+C after codex reported its consumption
+
+        with mock.patch.dict(os.environ, FAKE_MODE="expensive"), \
+                mock.patch.object(codex_guard, "_breach", interrupt):
+            for _ in range(2):
+                with self.assertRaises(KeyboardInterrupt):
+                    self.call("run", "--pr", "7")
+        entry = self.ended()[-1]
+        self.assertEqual((entry["entscheidung"], entry["punkte"], entry["tokens"]["eingabe"]),
+                         ("abgebrochen", 2, 700_000))
+        self.assertEqual(usage.spent_points(self.repo, "#3"), 4)
+        (self.box / "argv").unlink()
+        self.assertEqual(self.call("run", "--pr", "7")[0], 2)
+        self.assertFalse(self.ran())
+
     def test_reset_waits_for_a_running_review(self):
         waiting, codes, flock = threading.Event(), [], fcntl.flock
         reset = threading.Thread(target=lambda: codes.append(
