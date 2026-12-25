@@ -221,18 +221,20 @@ class PartnerEnvTest(unittest.TestCase):
             self.assertEqual((done.returncode, done.stdout, done.stderr), (1, "", ""))
 
     def test_git_setting_beyond_the_count_is_no_gap(self):
-        env = {**self.GIT_SETTINGS, "GIT_CONFIG_KEY_1": "user.name"}
-        self.assertEqual(lib.partner_env({"name": "p", "umgebung_behalten": list(self.GIT_SETTINGS)}, env),
-                         (self.GIT_SETTINGS, ["GIT_CONFIG_KEY_1"]))
+        for extra in ("GIT_CONFIG_KEY_1", "GIT_CONFIG_KEY_00", "GIT_CONFIG_VALUE_" + "9" * 5000):
+            env = {**self.GIT_SETTINGS, extra: "user.name"}
+            self.assertEqual(lib.partner_env({"name": "p", "umgebung_behalten": list(self.GIT_SETTINGS)}, env),
+                             (self.GIT_SETTINGS, [extra]))
 
     def test_removes_headers_and_private_keys(self):
         secret = {"HTTP_AUTHORIZATION": "Bearer wert", "HTTP_PROXY_AUTHORIZATION": "Basic wert",
                   "DEMO_HEADER": "Bearer wert", "HEADER": "X-API-Key: demo", "HEADER_LOWER": "x-api-key:demo",
+                  "HEADER_SLASH": "X-API-Key: /w==", "HEADER_TIGHT": "Private-Token:/w==",
                   "HEADERS": "Accept: text/plain\nPrivate-Token: demo", "OPTIONS": '{"api_key": "demo"}', "SSHPASS": "x",
                   "SIGNING_PRIVATE_KEY_PEM": "x",
                   "DEMO_PEM": "BEGIN DEMO PRIVATE KEY"}
         plain = {"GIT_AUTHOR_EMAIL": "a@example.com", "AUTHORS": "a", "NOTE": "for the bearer", "SEARCH_PATH": "/opt/my-token:/bin",
-                 "LIMITS": "max-tokens: 5"}
+                 "LIMITS": "max-tokens: 5", "SOURCE": "token://example.com/a"}
         self.assertEqual(lib.partner_env({"name": "p"}, {**secret, **plain}), (plain, sorted(secret)))
 
     def test_keep_list_replaces_default(self):

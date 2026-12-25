@@ -254,10 +254,12 @@ SECRET_ENV_EXACT = {"SSH_AUTH_SOCK", "GIT_ASKPASS", "SSH_ASKPASS", "SUDO_ASKPASS
 SECRET_VALUE = re.compile(r"://[^/\s:@]*:[^/\s@]+@|https?://[^/\s@]+@"
                           r"|(?:^|[?&;\s-])[\w.-]*(?:password|passwd|pwd|token|secret|credential|api[_-]?key|access[_-]?key|account[_-]?key"
                           r"|signature|sig)\s*=\s*[^&;\s]|authorization\s*:"
-                          r"|(?:^|[\s\"'])[\w-]*(?:api[_-]?key|token|secret|password)[\"']?\s*:\s*[^/\s]|^\s*bearer\s+\S|BEGIN [A-Z ]*PRIVATE KEY", re.I)
+                          r"|(?:^|[\s\"'])[\w-]*(?:api[_-]?key|token|secret|password)[\"']?\s*:(?!//)\s*\S|^\s*bearer\s+\S|BEGIN [A-Z ]*PRIVATE KEY", re.I)
 # Git-Einstellungen aus der Umgebung können Anmeldungen in vielen Formen enthalten und bleiben ganz weg.
 # GIT_CONFIG_GLOBAL und GIT_CONFIG_SYSTEM nennen nur eine Datei und bleiben.
-GIT_SETTING_ENV = re.compile(r"GIT_CONFIG_(?:COUNT|PARAMETERS|(?:KEY|VALUE)_(\d+))$")
+GIT_SETTING_ENV = re.compile(r"GIT_CONFIG_(?:COUNT|PARAMETERS|(?:KEY|VALUE)_\d+)$")
+# Nur diese Schreibweise der Nummer fragt Git ab, also nicht KEY_00.
+GIT_SETTING_INDEX = re.compile(r"GIT_CONFIG_(?:KEY|VALUE)_(0|[1-9][0-9]{0,8})$")
 DEFAULT_ENV_KEEP = ("OPENAI_API_KEY", "CODEX_API_KEY")
 
 
@@ -277,7 +279,7 @@ def partner_env(partner, environ=None):
                                  or name.upper().endswith("_PROXY") and "@" in value):
             removed.append(name)
     # Without the count git ignores the numbered settings, with a gap in them it fails.
-    numbers = [int(match[1]) for match in map(GIT_SETTING_ENV.match, removed) if match and match[1]]
+    numbers = [int(match[1]) for match in map(GIT_SETTING_INDEX.match, removed) if match]
     if "GIT_CONFIG_COUNT" in environ and "GIT_CONFIG_COUNT" not in removed and numbers:
         try:
             gap = min(numbers) < int(environ["GIT_CONFIG_COUNT"])
