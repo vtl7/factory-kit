@@ -61,9 +61,10 @@ class SkillTest(unittest.TestCase):
                      "auch, wenn kein Ship konfiguriert ist", "Jeder andere Vorfall bleibt einer",
                      "erst diagnostizieren, dann melden", "genau ein vorgeschlagener nächster Schritt",
                      "nicht selbst auf dem Hauptzweig", "bleibt das Auftrags-Issue offen",
-                     "nie Rohausgaben", "Ein rotes Verify ist kein fehlender Beleg"):
+                     "nie Rohausgaben", "Ein auch beim zweiten Mal rotes Verify ist kein fehlender Beleg"):
             self.assertIn(part, acceptance)
-        self.assertLess(acceptance.index("## Einordnen"), acceptance.index("## Abschluss"))
+        order = [acceptance.index(part) for part in ("nie Rohausgaben", "## Ausliefern", "## Einordnen", "## Abschluss")]
+        self.assertEqual(order, sorted(order))
 
     def test_skills_never_close_issues_on_merge(self):
         bauen = (KIT / "skills" / "bauen" / "SKILL.md").read_text(encoding="utf-8")

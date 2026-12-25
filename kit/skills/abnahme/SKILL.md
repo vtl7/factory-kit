@@ -7,6 +7,8 @@ description: Liefert nach dem Merge aus, führt Verify aus, gleicht jedes Kriter
 
 Die Abnahme prüft gegen den Belegvertrag im Issue, nicht gegen neue Wünsche.
 
+Von Anfang an gilt: In Issues, Kommentare und Meldungen kommen nur Exitcodes und bereinigte Zusammenfassungen, nie Rohausgaben, auch wenn der Belegvertrag eine Ausgabe nennt. Bildschirmfotos nur, wenn du sie darauf geprüft hast. Beides kann Zugangsdaten, signierte Adressen oder lokale Pfade enthalten.
+
 ## Ausliefern
 
 1. Hauptzweig holen: `git checkout <main_branch> && git pull`.
@@ -35,15 +37,14 @@ Dieser Abschnitt gilt auch, wenn ein Vorfall erst später auffällt.
 16. Lies den Belegvertrag im Issue.
 17. Gehe Kriterium für Kriterium durch und nenne den Beleg: Test, Prüfbefehl mit Exitcode, Verify mit Exitcode, Bildschirmfoto.
 18. Nur Belege, die es wirklich gibt. Nichts schätzen, nichts als belegt ausgeben, was nicht lief.
-19. In Issues, Kommentare und Meldungen kommen nur Exitcodes und bereinigte Zusammenfassungen, nie Rohausgaben, auch wenn der Belegvertrag eine Ausgabe nennt. Rohausgaben und Bildschirmfotos können Zugangsdaten, signierte Adressen oder lokale Pfade enthalten.
-20. Fehlt ein Beleg, ist das ein Hinweis im Bericht, keine Sperre und kein Grund, neu zu bauen. Ein rotes Verify ist kein fehlender Beleg, sondern ein Vorfall.
-21. Ist ein Kriterium als „Abnahme durch den Product Owner“ markiert, frage ihn im Leitstand und warte auf seine Antwort.
+19. Fehlt ein Beleg, ist das ein Hinweis im Bericht, keine Sperre und kein Grund, neu zu bauen. Ein auch beim zweiten Mal rotes Verify ist kein fehlender Beleg, sondern ein Vorfall.
+20. Ist ein Kriterium als „Abnahme durch den Product Owner“ markiert, frage ihn im Leitstand und warte auf seine Antwort.
 
 ## Abschluss
 
-22. Schreibe den Abnahme-Kommentar ins Issue:
+21. Schreibe den Abnahme-Kommentar ins Issue:
     je Kriterium „erfüllt“, „nicht belegt“ oder „wartet auf Product Owner“, mit Beleg.
-23. Sind alle Kriterien erfüllt oder nur Belege offen: Issue schließen mit `gh issue close N --comment "Abgenommen."`.
-24. Wartet ein Kriterium auf den Product Owner: Issue offen lassen, Label `Wartet auf dich`.
-25. Entferne `In Arbeit`, wenn das Issue geschlossen ist.
-26. Melde dem Leitstand in drei Sätzen: was geliefert ist, welche Belege, was offen bleibt.
+22. Sind alle Kriterien erfüllt oder nur Belege offen: Issue schließen mit `gh issue close N --comment "Abgenommen."`.
+23. Wartet ein Kriterium auf den Product Owner: Issue offen lassen, Label `Wartet auf dich`.
+24. Entferne `In Arbeit`, wenn das Issue geschlossen ist.
+25. Melde dem Leitstand in drei Sätzen: was geliefert ist, welche Belege, was offen bleibt.
