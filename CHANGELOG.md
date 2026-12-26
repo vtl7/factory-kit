@@ -8,6 +8,8 @@ Solange die Hauptnummer 0 ist, kann jede Nebenversion (0.x) Inkompatibles mitbri
 
 ## Unveröffentlicht
 
+## 0.6.0 – 2026-12-26
+
 ### Hinzugefügt
 
 - Datensammlung, Scheibe 1: Zu jedem Eintrag im Nutzungsprotokoll entsteht ein geprüftes Ereignis ohne Freitext unter `~/.fabrik/puffer/`, getrennt je Projekt. Bau- und Prüfläufe tragen ihre Dauer, Bauläufe auch die Scheibe. `daten: aus` in `.fabrik/fabrik.yml` schaltet ihn ab.
