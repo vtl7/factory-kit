@@ -8,6 +8,8 @@ Solange die Hauptnummer 0 ist, kann jede Nebenversion (0.x) Inkompatibles mitbri
 
 ## Unveröffentlicht
 
+## 0.7.0 – 2026-12-26
+
 ### Hinzugefügt
 
 - Datensammlung, Scheibe 3, Schritt 1: `fabrik daten sammeln` legt für jedes eingetragene Projekt einen Abzug aus GitHub im Daten-Repo ab: Issues, PRs, Prüfurteile, Reverts und Eingriffe, ohne Titel, Texte und Kontonamen. Projekte mit `daten: aus` werden übersprungen.
