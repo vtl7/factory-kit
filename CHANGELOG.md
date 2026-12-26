@@ -13,6 +13,16 @@ Solange die Hauptnummer 0 ist, kann jede Nebenversion (0.x) Inkompatibles mitbri
 - Datensammlung, Scheibe 3, Schritt 1: `fabrik daten sammeln` legt für jedes eingetragene Projekt einen Abzug aus GitHub im Daten-Repo ab: Issues, PRs, Prüfurteile, Reverts und Eingriffe, ohne Titel, Texte und Kontonamen. Projekte mit `daten: aus` werden übersprungen.
 - Der Skill `auftrag` hält jede technische Rettung durch den Product Owner als Kommentar `Eingriff:` am Issue fest.
 
+## 0.6.1 – 2026-12-26
+
+### Hinzugefügt
+
+- Selbsttest der Datensammlung (`.claude/fabrik/selbsttest.py`). Das Gate startet ihn, sobald sich etwas unter `.claude/fabrik/` ändert, und wird bei einem Fehler rot. Er prüft ohne echten Versand: `daten: aus`, kein Freitext, kein Versand an öffentliche oder nicht prüfbare Ziele, der Puffer bleibt bei fehlgeschlagenem Push. In der CI kommt das Gate aus dem Basiszweig. Beim Update auf diese Version läuft der Selbsttest dort deshalb noch nicht. Von Hand: `python3 .claude/fabrik/selbsttest.py`.
+
+### Behoben
+
+- Eine sehr große Ganzzahl in einem gepufferten Ereignis blockiert den Versand und `usage.py uebernehmen` nicht mehr. Zahlen über 2^53 − 1 lehnt der Formatprüfer ab, der Eintrag landet in `abgelehnt.jsonl`.
+
 ## 0.6.0 – 2026-12-26
 
 ### Hinzugefügt

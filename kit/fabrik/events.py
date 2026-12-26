@@ -8,7 +8,6 @@ Das Format beschreibt docs/datensammlung.md im Kit. Der Puffer bleibt auf diesem
 
 import fcntl
 import json
-import math
 import re
 import sys
 from datetime import datetime
@@ -29,6 +28,7 @@ RESULTS = ("gruen", "rot", "ohne_aenderung", "zeitlimit", "abgebrochen", "verwor
 COUNTERS = ("tokens_eingabe", "tokens_cache", "tokens_ausgabe", "punkte", "punkte_untergrenze",
             "sitzungen", "werkzeugaufrufe", "werkzeugfehler", "abgelehnt")
 WINDOWS = ("fenster_5h", "woche")
+MAX_NUMBER = 2**53 - 1  # größte Ganzzahl, die jeder JSON-Leser genau liest
 REQUIRED = ("schema", "zeit", "ereignis")
 # Kein Schrägstrich und kein Leerzeichen: Pfade, Repo-Namen und Sätze passen nicht hinein.
 IDENTIFIER = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:\[\]-]{0,63}")
@@ -37,11 +37,12 @@ SLICE = re.compile(r"([1-9]\d{0,3})/([1-9]\d{0,3})")
 
 
 def _number(value):
-    return type(value) in (int, float) and math.isfinite(value) and value >= 0
+    # Der Vergleich schließt auch NaN und Unendlich aus. math.isfinite() bricht bei riesigen Ganzzahlen ab.
+    return type(value) in (int, float) and 0 <= value <= MAX_NUMBER
 
 
 def _positive(value):
-    return type(value) is int and value > 0
+    return type(value) is int and 0 < value <= MAX_NUMBER
 
 
 def _identifier(value):

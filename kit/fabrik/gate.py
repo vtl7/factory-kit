@@ -2,7 +2,7 @@
 # Kit-Datei: Formatierer und Linter des Projekts lassen sie aus.
 # fmt: off
 # ruff: noqa
-"""Gate: check command, protected paths, red-green probe. Green or red, nothing in between.
+"""Gate: check command, protected paths, red-green probe, self-test of the kit. Green or red, nothing in between.
 
 The check command and the protected paths come from .fabrik/fabrik.yml as it is on the base
 branch, so a change cannot weaken its own gate. Only on the very first PR (no config on base yet)
@@ -30,6 +30,7 @@ import risk  # noqa: E402
 
 TAIL_LINES = 60
 SLICE_WARN_LINES = 150
+SELF_TEST = ".claude/fabrik/selbsttest.py"
 SHARED_DIRS = ("node_modules", ".venv", "venv")
 
 
@@ -102,6 +103,17 @@ def red_green(root, base, config, changed, timeout):
     return False, f"Rot-Grün-Probe rot: {detail}"
 
 
+def self_test(root, changed, timeout):
+    """Run the kit's own test if the change touches the kit. Returns (ok, message or None, output)."""
+    if not any(path.startswith(".claude/fabrik/") for _, path in changed):
+        return True, None, ""
+    if not (root / SELF_TEST).is_file():
+        # Kein Rot: Die Rücknahme eines Kit-Updates oder das Entfernen des Kits muss möglich bleiben.
+        return True, f"Warnung: Kit geändert, Selbsttest nicht gelaufen: {SELF_TEST} fehlt.", ""
+    code, out = shell(f"{shlex.quote(sys.executable)} {SELF_TEST}", root, timeout)
+    return code == 0, f"Selbsttest des Kits: {'grün' if code == 0 else f'rot (Exitcode {code})'}", out
+
+
 def run_gate(root, base, slice_base=None, behavior_change=False, setup=False):
     root = Path(root)
     config, source = lib.base_config(root, base)
@@ -127,6 +139,12 @@ def run_gate(root, base, slice_base=None, behavior_change=False, setup=False):
                                 timeout)
         green = green and ok
         lines.append(message)
+    ok, message, out = self_test(root, changed, timeout)
+    green = green and ok
+    if message:
+        lines.append(message)
+    if not ok:
+        lines += ["```", "\n".join(out.splitlines()[-TAIL_LINES:])[-2500:], "```"]
     review_lines = lines.copy()
     count = changed_lines(root, slice_base or base)
     if count > SLICE_WARN_LINES:

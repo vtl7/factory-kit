@@ -25,6 +25,7 @@ FULL = {
     "kit_version": "1.2.3",
 }
 SECRET = "Geheimer Auftrag"
+HUGE = 10**400  # does not fit into a float
 
 
 class CheckTest(unittest.TestCase):
@@ -45,14 +46,14 @@ class CheckTest(unittest.TestCase):
             "zeit": ["gestern", "2026-01-02T03:04:05", "2026-13-02T03:04:05+01:00", 5, None],
             "ereignis": ["anderes", None, ["lauf_ende"]],
             "projekt": ["own/probe", SECRET, ""],
-            "issue": ["3", 0, True, 1.5], "pr": [-1],
+            "issue": ["3", 0, True, 1.5, HUGE], "pr": [-1],
             "scheibe": ["3/2", "0/1", "1", "1/2 fertig"],
             "rolle": ["chef"], "stufe": ["T1"], "ergebnis": ["Exitcode 0", SECRET],
             "hersteller": [SECRET, "/tmp/x", "a" * 65, "codex\n"], "modell": ["own/probe", 5],
-            "dauer_s": [-1, float("nan"), float("inf"), "1", True],
-            "zaehler": [{}, {"frei": 1}, {"punkte": "2"}, {"punkte": None}, [1]],
+            "dauer_s": [-1, float("nan"), float("inf"), "1", True, HUGE],
+            "zaehler": [{}, {"frei": 1}, {"punkte": "2"}, {"punkte": None}, {"punkte": HUGE}, [1]],
             "kontingent": [{}, {"monat": {"prozent": 1}}, {"woche": {"reset": 1}},
-                           {"woche": {"prozent": 101}}, {"woche": {"prozent": 1, "text": "x"}}],
+                           {"woche": {"prozent": 101}}, {"woche": {"prozent": 1, "reset": HUGE}}, {"woche": {"prozent": 1, "text": "x"}}],
             "kit_version": ["1.2.3 (abc)"],
         }
         for key, values in bad.items():
@@ -99,6 +100,10 @@ class FromUsageTest(unittest.TestCase):
             "schema": 1, "zeit": FULL["zeit"], "ereignis": "lauf_ende", "rolle": "pruefen",
             "ergebnis": "gruen", "zaehler": {"tokens_eingabe": 5, "tokens_ausgabe": 1, "punkte": 2,
                                              "punkte_untergrenze": 1, "sitzungen": 1}})
+
+    def test_oversized_number_is_left_out(self):
+        event = events.from_usage(self.entry(punkte=HUGE, sitzungen=1))
+        self.assertEqual(event["zaehler"], {"sitzungen": 1})
 
 
 class BufferCase(RepoCase):
