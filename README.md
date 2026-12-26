@@ -55,6 +55,8 @@ Im Projektordner:
 
 Hat der Partner mitgebaut, prüft ein frischer Claude-Subagent. Ab 90 % im 5-Stunden-Fenster wartet der Auftrag auf den Reset. Nur mit Label `Dringend` darf Claude bei freiem eigenem Kontingent übernehmen. `fabrik init` legt das Label an. Das Nutzungsprotokoll liegt in `~/.fabrik/usage.jsonl`. `FABRIK_USAGE_LOG` überschreibt den Pfad.
 
+Zu jedem Eintrag legt das Kit daneben unter `puffer/` ein Ereignis ohne Freitext ab, getrennt je Projekt. Es bleibt auf diesem Rechner. `daten: aus` in `.fabrik/fabrik.yml` schaltet das ab. `python3 .claude/fabrik/usage.py uebernehmen` überträgt ältere Einträge des Projekts. Format und Zweck: [`docs/datensammlung.md`](docs/datensammlung.md).
+
 ## Versionen
 
 Das Kit folgt [Semantic Versioning](https://semver.org/lang/de/). Die Nummer steht in `kit/VERSION`, die Änderungen je Version in [CHANGELOG.md](CHANGELOG.md). `fabrik init` schreibt die Kit-Version samt Commit nach `.claude/fabrik/VERSION` und in den Kopf von `.fabrik/fabrik.yml`. So ist in jedem Projekt nachvollziehbar, welcher Stand eingebunden ist:

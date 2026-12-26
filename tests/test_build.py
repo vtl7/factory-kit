@@ -18,7 +18,7 @@ import build
 import review
 
 
-class BuildTest(RepoCase):
+class BuildCase(RepoCase):
     def setUp(self):
         super().setUp()
         self.partner = self.tmp / "partner.yml"
@@ -63,6 +63,8 @@ esac
         self.assertFalse(self.state.exists())
         return output
 
+
+class BuildTest(BuildCase):
     def test_success_prompt_state_and_commit_command(self):
         git(self.repo, "config", "commit.cleanup", "strip")
         git(self.repo, "config", "core.commentChar", "G")

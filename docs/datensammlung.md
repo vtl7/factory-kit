@@ -1,6 +1,6 @@
 # Datensammlung und Dashboard – Konzept
 
-Stand 25. Dezember 2026, Kit 0.5.4. Das Konzept ist abgeschlossen, gebaut ist davon noch nichts. Jede [Scheibe](#scheiben) braucht vor dem Bau ein Auftragsblatt. Bei Widerspruch gilt [`KONZEPT.md`](../KONZEPT.md).
+Stand 25. Dezember 2026. Das Konzept ist abgeschlossen, gebaut ist davon Scheibe 1. Jede [Scheibe](#scheiben) braucht vor dem Bau ein Auftragsblatt. Bei Widerspruch gilt [`KONZEPT.md`](../KONZEPT.md).
 
 ## Ziel
 
@@ -13,7 +13,7 @@ Gemessen werden Ergebnisse, nicht Ausstoß: ob eine Lieferung abgenommen wurde u
 Die Datensammlung ist eine Funktion für jeden, der das Kit nutzt. Jeder sammelt nur für sich.
 
 1. **Nur in das eigene private Daten-Repo.** Nichts geht an die Maintainer des Kits oder an Dritte. Das Kit enthält keine Telemetrie.
-2. **Erst nach Einrichtung.** Ohne `fabrik daten einrichten` wird nichts zentral gespeichert. Jedes Projekt kann die Sammlung in `.fabrik/fabrik.yml` abschalten.
+2. **Erst nach Einrichtung.** Ohne `fabrik daten einrichten` wird nichts zentral gespeichert, der Puffer bleibt auf dem Rechner. Jedes Projekt kann die Sammlung in `.fabrik/fabrik.yml` mit `daten: aus` abschalten.
 3. **Nur Zählwerte und Kennungen.** Keine Gesprächstexte, keine Prompts, keine Diffs, keine Dateiinhalte, keine Befehlszeilen, keine Pfade. Sitzungsverläufe werden verknüpft, nicht kopiert.
 4. **Offenes Format.** Jedes Feld ist unten beschrieben. Ein Skript lehnt jedes Ereignis mit unbekanntem Feld oder Freitext ab.
 5. **Privat erzwungen.** Ist das Daten-Repo nicht privat, verweigert das Kit das Schreiben.
@@ -88,18 +88,28 @@ Eine Zeile JSON je Ereignis. Erlaubt sind nur diese Felder, Text nur als Kennung
 | --- | --- |
 | `schema` | Version des Formats, beginnt bei 1 |
 | `zeit` | Zeitpunkt mit Zeitzone |
-| `ereignis` | `lauf_start`, `lauf_ende`, `bremse`, `schnappschuss`, `zuruecksetzen`, `gate`, `urteil`, `sitzung`, … |
+| `ereignis` | `lauf_start`, `lauf_ende`, `bremse`, `schnappschuss`, `zuruecksetzen`, `gate`, `urteil`, `sitzung` |
 | `projekt` | Kennung aus `projekte.yml` |
 | `issue`, `pr`, `scheibe` | Nummern und Scheibe `n/m` |
-| `rolle` | `bauen`, `pruefen`, `design`, `budget` |
+| `rolle` | `bauen`, `pruefen`, `design`, `frei` (freie Prüfung), `budget` |
 | `hersteller`, `modell`, `stufe` | z. B. `codex`, Modellname, `standard` oder `tief` |
-| `ergebnis` | z. B. `gruen`, `rot`, `APPROVE`, `CHANGES`, `warten`, `verworfen` |
+| `ergebnis` | siehe [Ergebnisse](#ergebnisse) |
 | `dauer_s` | Sekunden |
-| `zaehler` | nur Zahlen, z. B. `tokens`, `punkte`, `sitzungen`, `werkzeugaufrufe`, `werkzeugfehler`, `abgelehnt` |
-| `kontingent` | Prozent und Reset je Fenster |
+| `zaehler` | nur Zahlen: `tokens_eingabe`, `tokens_cache`, `tokens_ausgabe`, `punkte`, `punkte_untergrenze` (1, wenn die Punkte nur eine Untergrenze sind), `sitzungen`, `werkzeugaufrufe`, `werkzeugfehler`, `abgelehnt` |
+| `kontingent` | Prozent und Reset je Fenster (`fenster_5h`, `woche`) |
 | `kit_version` | Version des Kits im Projekt |
 
-**Übernahme aus `usage.jsonl`.** Das lokale Protokoll enthält mehr, als gesendet werden darf. Beim Übertragen gilt: Aus dem Repo-Namen wird die Kennung aus `projekte.yml`. Ein Auftrag zählt nur über seine Issue-Nummer, frei vergebene Auftragsnamen (`--auftrag`) werden nicht übertragen. Begründungen und Ausgänge im Freitext werden auf Werte aus der festen Liste abgebildet oder weggelassen. Die lokale Datei bleibt, wie sie ist, denn die Obergrenzen je Auftrag rechnen mit ihr.
+Pflicht sind `schema`, `zeit` und `ereignis`. `projekt` fehlt im Puffer und wird erst beim Senden eingesetzt. Kennungen haben höchstens 64 Zeichen und weder Leerzeichen noch Schrägstrich. Ein Modellname mit Schrägstrich wird deshalb weggelassen.
+
+#### Ergebnisse
+
+| Ereignis | Erlaubte Werte |
+| --- | --- |
+| `lauf_ende` | `gruen` (Exitcode 0), `rot` (jeder andere Fehler), `ohne_aenderung` (Bau ohne geänderte Dateien), `zeitlimit`, `abgebrochen`, `verworfen` |
+| `bremse`, `schnappschuss` | `warten`, `claude` (Claude übernimmt), `gebremst`, `frei`, `unbekannt` |
+| `urteil` | `APPROVE`, `CHANGES`, `ESCALATE` |
+
+**Übernahme aus `usage.jsonl`.** Das lokale Protokoll enthält mehr, als gesendet werden darf. Beim Übertragen gilt: Aus dem Repo-Namen wird die Kennung aus `projekte.yml`. Ein Auftrag zählt nur über seine Issue-Nummer, frei vergebene Auftragsnamen (`--auftrag`) werden nicht übertragen. Begründungen und Ausgänge im Freitext werden auf Werte aus der festen Liste abgebildet oder weggelassen. Die lokale Datei bleibt, wie sie ist, denn die Obergrenzen je Auftrag rechnen mit ihr. Ältere Einträge holt `python3 .claude/fabrik/usage.py uebernehmen` in den Puffer, nur für das aktuelle Projekt. Doppel erkennt es an Zeitpunkt und Ereignisart, solange die Ereignisse im Puffer liegen. Leert Scheibe 2 den Puffer nach dem Senden, muss sie sich den übernommenen Stand merken.
 
 ## Das Werkzeug
 
@@ -138,7 +148,7 @@ Quelle sind die Issues und PRs bei GitHub, gelesen mit `gh`, und der jüngste Ko
 
 ## Scheiben
 
-1. **Ereignisformat und Puffer:** Prüfer für das Format, `usage.py` schreibt in den Puffer, das bestehende `usage.jsonl` wird übernommen.
+1. **Ereignisformat und Puffer:** Prüfer für das Format, `usage.py` schreibt in den Puffer, das bestehende `usage.jsonl` wird übernommen. Gebaut.
 2. **Daten-Repo:** `einrichten`, `senden`, Eintrag durch `fabrik init`, Sperre bei öffentlichem Repo.
 3. **GitHub-Abzüge:** `sammeln` für Urteile, Issues, PRs, Reverts, Eingriffe und die Puffer-Kommentare aus Cloud-Sitzungen.
 4. **Dashboard:** Lagebild über alle Projekte, dann Auswertung mit den Kennzahlen für die Entscheidungen 1 und 2 und der Reibungsliste.

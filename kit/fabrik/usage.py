@@ -18,6 +18,7 @@ from urllib.parse import urlsplit
 if __name__ == "__main__":
     sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import events  # noqa: E402
 import fabrik_lib as lib  # noqa: E402
 
 
@@ -75,7 +76,8 @@ def spent_points(root, job):
 
 
 def log(root, event, manufacturer, role, quota, model=None, stage=None, issue=None, pr=None,
-        decision=None, reason=None, extra=None):
+        decision=None, reason=None, extra=None, duration=None, slice_spec=None):
+    """Append to usage.jsonl and buffer an event. Duration and slice only go into the event."""
     source = quota["quelle_stand"]
     reasons = [reason] if reason else []
     if not (quota["fenster_5h"] or quota["woche"]):
@@ -99,6 +101,8 @@ def log(root, event, manufacturer, role, quota, model=None, stage=None, issue=No
         with path.open("a", encoding="utf-8") as stream:
             fcntl.flock(stream, fcntl.LOCK_EX)
             stream.write(json.dumps(entry, ensure_ascii=False) + "\n")
+            stream.flush()
+            events.record(root, path.parent, entry, duration, slice_spec)
     except (OSError, RuntimeError, ValueError) as exc:
         print(f"Warnung: Nutzungsprotokoll konnte nicht geschrieben werden: {exc}", file=sys.stderr)
 
@@ -163,6 +167,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("snapshot")
+    commands.add_parser("uebernehmen", help="usage.jsonl dieses Projekts in den Puffer übernehmen")
     quota_parser = commands.add_parser("codex-kontingent")
     quota_parser.add_argument("--sessions", type=Path, default=Path("~/.codex/sessions"))
     args = parser.parse_args(argv)
@@ -175,6 +180,13 @@ def main(argv=None):
                 print(f"stand: {stamp}")
             return 0
         root = lib.repo_root()
+        if args.command == "uebernehmen":
+            if not events.enabled(root):
+                print("Datensammlung ist abgeschaltet (daten: aus). Nichts übernommen.")
+                return 0
+            added, known, broken = events.adopt(log_path(), repository_name(root))
+            print(f"Übernommen: {added}, schon vorhanden: {known}, kaputte Zeilen übersprungen: {broken}.")
+            return 0
         partner = lib.load_partner(include_disabled=True) or {}
         for key, name in (("kontingent", partner.get("name")), ("claude_kontingent", "claude")):
             if not name:

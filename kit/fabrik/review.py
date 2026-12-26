@@ -33,6 +33,7 @@ import secrets
 import shlex
 import subprocess
 import sys
+import time
 from contextlib import contextmanager
 from functools import cached_property
 from pathlib import Path
@@ -614,6 +615,7 @@ def run_partner(root, partner, role, stage, prompt, quota, issue, pr=None, name=
     usage.log(root, "lauf_start", partner["name"], role, quota, model, stage, issue, pr, "starten",
               extra=extra)
     outcome = "abgebrochen"
+    started = time.monotonic()
 
     def account(report):
         extra.update({key: report[key] for key in
@@ -641,9 +643,10 @@ def run_partner(root, partner, role, stage, prompt, quota, issue, pr=None, name=
             account(exc.report)
         raise
     finally:
+        duration = round(time.monotonic() - started, 1)
         final_quota = partner_quota(partner, root)
         usage.log(root, "lauf_ende", partner["name"], role, final_quota, model, stage, issue, pr, outcome,
-                  extra=extra)
+                  extra=extra, duration=duration)
     if report:
         tokens = report["tokens"] or {}
         print(f"Verbrauch: {tokens.get('eingabe', '?')} Token Eingabe, {tokens.get('ausgabe', '?')} "

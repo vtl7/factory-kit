@@ -56,6 +56,7 @@ DEFAULTS = {
     "extra_categories": {},
     "repos": [],
     "commit_trailers": [],
+    "daten": "an",
 }
 
 
