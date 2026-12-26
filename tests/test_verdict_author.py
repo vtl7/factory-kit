@@ -85,8 +85,7 @@ class HookTest(unittest.TestCase):
     config = lib.load_config(".", "test_paths: [tests/]\n")
 
     def decide(self, *comments):
-        fake = FakeGh().on(["api"], permission("read")).on(
-            ["pr", "view"], pr_json(files=["README.md"], comments=comments))
+        fake = FakeGh().on(["api"], permission("read")).pull(pr_json(files=["README.md"], comments=comments))
         with mock.patch.object(lib, "_run_impl", fake):
             return hook.decide_merge(lib.pr_info(7), self.config)
 
@@ -110,8 +109,7 @@ class AuditTest(RepoCase):
         for login in ("stranger", "github-actions"):
             with self.subTest(login=login):
                 fake = FakeGh().on(["api"], lambda args: (0, lib.json.dumps(
-                    permission("read") if args[-1].endswith("/permission") else pulls), "")).on(
-                    ["pr", "view"], pr_json(comments=[comment_json(verdict_comment("APPROVE"), login, "NONE")]))
+                    permission("read") if args[-1].endswith("/permission") else pulls), "")).pull(pr_json(comments=[comment_json(verdict_comment("APPROVE"), login, "NONE")]))
                 with mock.patch.object(lib, "_run_impl", fake):
                     problem, _ = merge_audit.find_problem(self.repo, sha)
                 self.assertIn("ohne Prüfurteil", problem)

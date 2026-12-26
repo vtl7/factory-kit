@@ -15,6 +15,17 @@ Solange die Hauptnummer 0 ist, kann jede Nebenversion (0.x) Inkompatibles mitbri
 - Datensammlung, Scheibe 3, Schritt 2: In einer Cloud-Sitzung hängt das Kit die gepufferten Ereignisse nach jedem Bau- und Prüfschritt als Kommentar ans Issue, ohne Issue an den PR. Das gilt nur in privaten Repos und nur mit `cloud_kommentare: an` in `.fabrik/fabrik.yml`. Ab Werk ist es aus, der Puffer der Cloud-Sitzung wird dann verworfen.
 - Datensammlung, Scheibe 3, Schritt 3: `fabrik daten sammeln` überträgt diese Kommentare ins Daten-Repo und löscht sie nach erfolgreichem Push.
 
+### Geändert
+
+- Bau, Prüfung, Risikostufe, Stufen-Hook und Merge-Prüfung lesen Issues und PRs jetzt über REST (`gh api`) statt über `gh issue` und `gh pr`. In Cloud-Sitzungen ist GraphQL gesperrt, das diese Befehle brauchen. Kommentieren, Labels setzen und Issues oder PRs anlegen laufen noch über die alten Befehle. In der Cloud gehen Bau und Prüfung deshalb noch nicht vollständig (#34, Scheibe 1 von 3).
+- Nennt ein Merge keine PR-Nummer, muss es zum Branch genau einen offenen PR im selben Repo geben. Sonst sperrt der Stufen-Hook und verlangt die Nummer. Das betrifft auch PRs aus Forks.
+- Der Stufen-Hook beurteilt `gh api -X PUT 'repos/{owner}/{repo}/pulls/<PR>/merge'` wie `gh pr merge`. Bisher sperrte er den Aufruf mit Platzhaltern immer.
+
+### Behoben
+
+- Lange Listen werden vollständig gelesen: Dateien, Kommentare, Prüfläufe und Commits eines PR. Fehlt ein Teil, bricht das Skript ab, statt mit dem Rest weiterzurechnen.
+- Gibt es zum selben Commit mehrere Läufe des Gates, zählt der neueste.
+
 ## 0.6.1 – 2026-12-26
 
 ### Hinzugefügt

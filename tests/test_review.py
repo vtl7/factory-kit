@@ -90,16 +90,18 @@ class ReviewCase(RepoCase):
         self.write("src/a.py", "x = 1\n")
         self.base = git(self.repo, "rev-parse", "origin/main").strip()
         self.sha = self.commit("code")
+        self.sheet = {"title": "Auftrag", "body": "Ziel: x"}
         self.issue_comments = []
         self.pr_comments = []
         self.pr_body = "Refs #3"
+        self.number = 7
         self.base_ref = "main"
         self.commits = [{"oid": self.sha, "messageHeadline": "code", "messageBody": ""}]
         self.labels = []
         self.fake = (FakeGh()
-                     .on(["pr", "view"], lambda a: (0, self.pr_view(a), ""))
-                     .on(["issue", "view"], lambda a: (0, self.issue_view(a), ""))
-                     .on(["pr", "diff"], "diff --git a/src/a.py b/src/a.py\n+x = 1\n")
+                     .pull(self.pr_view)
+                     .issue(self.issue_view)
+                     .diff("diff --git a/src/a.py b/src/a.py\n+x = 1\n")
                      .on(["pr", "comment"], lambda a: self.store(self.pr_comments, a))
                      .on(["issue", "comment"], lambda a: self.store(self.issue_comments, a)))
         self.partner = self.tmp / "partner.yml"
@@ -108,16 +110,16 @@ class ReviewCase(RepoCase):
         patcher.start()
         self.addCleanup(patcher.stop)
 
-    def pr_view(self, args):
-        data = pr_json(sha=self.sha, comments=self.pr_comments, body=self.pr_body, labels=self.labels)
-        data.update(baseRefName=self.base_ref, baseRefOid=self.base, commits=self.commits)
-        return json.dumps({key: data[key] for key in args[-1].split(",")})
+    def pr_view(self):
+        data = pr_json(number=self.number, sha=self.sha, comments=self.pr_comments, body=self.pr_body, labels=self.labels)
+        commits = list(self.commits)
+        if all(commit.get("oid", self.sha) != self.sha for commit in commits):  # GitHub nennt den Kopf immer
+            commits.append({"oid": self.sha, "messageHeadline": "code", "messageBody": ""})
+        data.update(baseRefName=self.base_ref, baseRefOid=self.base, commits=commits)
+        return data
 
-    def issue_view(self, args):
-        if "title,body" in args:
-            return json.dumps({"title": "Auftrag", "body": "Ziel: x"})
-        return json.dumps({"comments": [comment_json(b) for b in self.issue_comments],
-                           "labels": [{"name": label} for label in self.labels]})
+    def issue_view(self, repo, number):
+        return {**self.sheet, "comments": self.issue_comments, "labels": [{"name": label} for label in self.labels]}
 
     @staticmethod
     def store(target, args):
@@ -424,10 +426,8 @@ class CompactPromptTest(ReviewCase):
                 fields = dict(marker)
                 self.pr_body = "Refs #4" if case == "anderes Issue" else "Refs #3"
                 self.labels = ["T3"] if case == "andere Stufe" else []
-                self.fake.on(["issue", "view", "3", "--json", "title,body"], {
-                    "title": "Neuer Auftrag" if case == "Titel" else "Auftrag",
-                    "body": "Ziel: y" if case == "Text" else "Ziel: x",
-                })
+                self.sheet = {"title": "Neuer Auftrag" if case == "Titel" else "Auftrag",
+                              "body": "Ziel: y" if case == "Text" else "Ziel: x"}
                 if case == "alter Marker":
                     del fields["blatt"]
                 self.pr_comments = [lib.format_marker(lib.VERDICT_MARK, fields)]
@@ -437,8 +437,7 @@ class CompactPromptTest(ReviewCase):
                 self.assertNotIn("Änderung seit der Vorrunde", prompt)
 
     def change_order_sheet(self):
-        self.fake.on(["issue", "view", "3", "--json", "title,body"],
-                     {"title": "Auftrag", "body": "Ziel: y"})
+        self.sheet = {"title": "Auftrag", "body": "Ziel: y"}
 
     def change_pr_text(self):
         self.pr_body = "Anderer Text"
@@ -541,8 +540,7 @@ class CompactPromptTest(ReviewCase):
     def test_refused_verdict_touches_no_status_label(self):
         for answer, rounds, _, status in self.STATUS_CASES:
             with self.subTest(answer=answer):
-                self.fake.on(["issue", "view", "3", "--json", "title,body"],
-                             {"title": "Auftrag", "body": "Ziel: x"})
+                self.sheet = {"title": "Auftrag", "body": "Ziel: x"}
                 self.fake.on(["pr", "edit"], "")
                 prompt = self.prepare_status_case(rounds)
 
@@ -685,7 +683,7 @@ class CompactPromptTest(ReviewCase):
 
         git(self.repo, "merge", "--no-edit", "-s", "ours", merged_base)
         self.sha = git(self.repo, "rev-parse", "HEAD").strip()
-        self.fake.on(["pr", "diff"], git(self.repo, "diff", f"{self.base}...{self.sha}"))
+        self.fake.diff(git(self.repo, "diff", f"{self.base}...{self.sha}"))
         code, prompt = self.call("prompt", "--pr", "7")
         self.assertEqual(code, 0, prompt)
         self.assertIn("-wird im PR gelöscht", prompt)
@@ -711,8 +709,8 @@ class CompactPromptTest(ReviewCase):
                 self.assertNotIn("Früherer Fund", prompt)
 
     def test_prompt_total_limit_reserves_room_for_criteria_and_gate(self):
-        self.fake.on(["issue", "view", "3", "--json", "title,body"], {"title": "Auftrag", "body": "a" * 120_000})
-        self.fake.on(["pr", "diff"], "d" * 200_000)
+        self.sheet = {"title": "Auftrag", "body": "a" * 120_000}
+        self.fake.diff("d" * 200_000)
         code, prompt = self.call("prompt", "--pr", "7")
         self.assertEqual(code, 0)
         self.assertLess(len(prompt), 140_000)
@@ -918,11 +916,11 @@ class BuilderReviewTest(ReviewCase):
     def assert_pr_change_skips_partner(self, head, commits):
         self.set_partner(APPROVE)
 
-        def change_pr(args):
+        def change_pr():
             self.sha, self.commits = head, commits
-            return 0, "+changed\n", ""
+            return "+changed\n"
 
-        self.fake.on(["pr", "diff"], change_pr)
+        self.fake.diff(change_pr)
         with mock.patch.object(lib, "run", wraps=lib.run) as calls:
             code, message = self.call("run", "--pr", "7")
         self.assertEqual(code, 13, message)
@@ -1042,20 +1040,29 @@ class BuilderReviewTest(ReviewCase):
                          "messageBody": "Bericht.\n---\nWeitere Details.\n\nGebaut-von: testpartner"}]
         code, out = self.call("run", "--pr", "7")
         self.assertEqual(code, 12, out)
-        self.assertTrue(self.fake.called("pr", "view", "7", "--json", "headRefOid,commits"))
+        self.assertTrue(self.fake.read("/pulls/7/commits"))
 
     def test_partner_on_later_commit_page(self):
-        self.commits = [{"messageHeadline": "slice", "messageBody": "", "oid": f"{n:040x}"}
-                        for n in range(100)]
-        last = {"messageHeadline": "last slice", "messageBody": "Gebaut-von: codex-alt"}
-        pages = []
-        for commits in (self.commits, [last]):
-            connection = {"nodes": [{"commit": commit} for commit in commits]}
-            pages.append({"data": {"repository": {"pullRequest": {"commits": connection}}}})
-        self.fake.on(["api", "graphql", "--paginate", "--slurp"], pages)
-        code, out = self.call("run", "--pr", "7")
-        self.assertEqual(code, 12, out)
-        self.assertIn("codex-alt", out)
+        for count, source in ((100, "/pulls/7/commits"), (250, "/compare/main%2Fnext\\.\\.\\.")):
+            with self.subTest(count=count):
+                self.set_partner(APPROVE)
+                self.base_ref = "main/next"
+                self.commits = [{"messageHeadline": "slice", "messageBody": "", "oid": f"{n:040x}"} for n in range(count)]
+                self.commits.append({"messageHeadline": "last slice", "messageBody": "Gebaut-von: codex-alt"})
+                code, out = self.call("run", "--pr", "7")
+                self.assertEqual(code, 12, out)
+                self.assertIn("codex-alt", out)
+                self.assertTrue(self.fake.read(source))
+
+    def test_incomplete_commit_list_is_an_error(self):
+        self.set_partner(APPROVE)
+        for commits in ([{"messageHeadline": "old", "messageBody": "", "oid": "b" * 40}], []):
+            with self.subTest(commits=commits):
+                self.fake.pull(lambda: {**self.pr_view(), "commits": commits})
+                code, out = self.call("run", "--pr", "7")
+                self.assertEqual(code, 2, out)
+                self.assertIn("Commitliste", out)
+                self.assertFalse(self.pr_comments or self.issue_comments)
 
 
 class RoundsTest(ReviewCase):
@@ -1067,7 +1074,7 @@ class RoundsTest(ReviewCase):
         self.set_partner(CHANGES)
         self.assertEqual(self.call("run", "--pr", "7")[0], 10)
         self.new_commit(1)
-        self.pr_comments = []  # a restart with a new PR: rounds still count on the issue
+        self.pr_comments, self.number = [], 8  # a restart with a new PR: rounds still count on the issue
         self.assertEqual(self.call("run", "--pr", "8")[0], 10)
         self.new_commit(2)
         code, out = self.call("run", "--pr", "8", "--slice", "1/2", "--pending", "Export")
@@ -1153,7 +1160,7 @@ class ClaudeOnlyTest(ReviewCase):
     def test_record_requires_the_issue_resolved_at_prompt_time(self):
         code, prompt = self.call("prompt", "--pr", "7", "--issue", "42")
         self.assertEqual(code, 0)
-        self.fake.on(["issue", "view", "3"], lambda args: (1, "", "Issue nicht lesbar"))
+        self.fake.issue(lambda repo, number: (1, "", "Issue nicht lesbar") if number == 3 else self.issue_view(repo, number))
         command = ("record", "--pr", "7", "--reviewer", "claude-allein")
         with mock.patch("sys.stdin", io.StringIO(signed_answer(prompt))):
             code, message = self.call(*command)
@@ -1430,7 +1437,7 @@ class ClaudeOnlyTest(ReviewCase):
         git(self.repo, "rebase", "main")
         self.write("kit/known_limits.md", "- Grenze aus der Basis\n- Neue Grenze im PR")
         self.sha = self.commit("change limits")
-        self.fake.on(["pr", "diff"], git(self.repo, "diff", f"{self.base}...{self.sha}"))
+        self.fake.diff(git(self.repo, "diff", f"{self.base}...{self.sha}"))
         with mock.patch.object(review, "__file__", str(self.repo / "kit/review.py")), \
                 mock.patch.object(lib, "_run_impl", self.fake):
             prompt = review.build_prompt(review.Context(self.repo, 7), "GATE: GRÜN")

@@ -62,13 +62,11 @@ def budget(root):
 
 def build_prompt(root, args):
     config = lib.load_config(root)
-    issue = lib.gh_json(["issue", "view", str(args.issue), "--json", "title,body"], cwd=root)
-    if not isinstance(issue, dict) or not isinstance(issue.get("title"), str):
-        raise lib.FabrikError(f"Auftragsblatt für Issue #{args.issue} fehlt.")
+    title, body = lib.order_sheet(args.issue, cwd=root)
     current, total = args.slice.split("/")
     return f"""## Auftragsblatt (Issue #{args.issue})
-{issue['title']}
-{issue.get('body') or ''}
+{title}
+{body}
 
 ## Scheibe {current} von {total}
 {args.task}
