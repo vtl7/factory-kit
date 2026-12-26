@@ -8,6 +8,10 @@ Solange die Hauptnummer 0 ist, kann jede Nebenversion (0.x) Inkompatibles mitbri
 
 ## Unveröffentlicht
 
+### Behoben
+
+- Ein `APPROVE` zeigt an PR und Issue jetzt „2 von 3 Runden verbraucht“ statt „Runde 2 von 3“. Das las sich wie die Nummer der Prüfung. Die Zählung bleibt gleich: Nur `CHANGES` und `ESCALATE` verbrauchen eine Runde.
+
 ## 0.7.1 – 2026-12-26
 
 ### Behoben

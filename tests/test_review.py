@@ -1071,6 +1071,18 @@ class RoundsTest(ReviewCase):
         self.new_commit(3)
         self.assertEqual(self.call("run", "--pr", "8")[0], review.STUCK)
 
+    def test_approve_shows_used_rounds_not_a_round_number(self):
+        for answer, used, label in ((APPROVE, 0, "0 von 3 Runden verbraucht"),
+                                    (APPROVE, 2, "2 von 3 Runden verbraucht"),
+                                    (CHANGES, 1, "Runde 2 von 3")):
+            with self.subTest(answer=answer, used=used):
+                self.pr_comments.clear()
+                self.issue_comments[:] = [verdict_comment("CHANGES", str(n) * 40) for n in range(used)]
+                self.set_partner(answer)
+                self.call("run", "--pr", "7")
+                for comments in (self.pr_comments, self.issue_comments):
+                    self.assertIn(f"{label})", comments[-1])
+
     def test_reset_with_reason_opens_new_rounds(self):
         self.issue_comments = [verdict_comment("CHANGES", str(i)) for i in range(3)]
         self.set_partner(APPROVE)

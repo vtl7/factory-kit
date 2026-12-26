@@ -487,8 +487,11 @@ def record(ctx, answer, reviewer, slice_spec, stage, sheet_hash, pending_digest)
               "pr": ctx.pr, "issue": ctx.issue, "runde": rounds, "slice": slice_spec, "stufe": stage,
               "merge_base": ctx.merge_base, "blatt": sheet_hash, "ausstehend": pending_digest}
     slice_label = f"Scheibe {slice_spec}, " if slice_spec else ""
+    # An APPROVE uses up no round, so it must not read like the number of this review.
+    round_label = (f"{rounds} von {lib.MAX_ROUNDS} Runden verbraucht" if answer["urteil"] == "APPROVE"
+                   else f"Runde {rounds} von {lib.MAX_ROUNDS}")
     lines = [f"**Prüfurteil: {answer['urteil']}** ({reviewer}, Commit {ctx.info['head_sha'][:7]}, "
-             f"{slice_label}Runde {rounds} von {lib.MAX_ROUNDS})"]
+             f"{slice_label}{round_label})"]
     lines += [f"- Kriterium {entry['nr']}: {entry['satz']}" for entry in answer["kriterien"]]
     lines += [f"- {f}" for f in answer["funde"]]
     if answer["frage"]:
@@ -500,7 +503,8 @@ def record(ctx, answer, reviewer, slice_spec, stage, sheet_hash, pending_digest)
     check_unchanged(ctx, sheet_hash)  # again: the label calls above take time
     lib.add_comment(ctx.pr, f"{marker_line}\n{body}", cwd=ctx.root)
     if ctx.issue:
-        note = f"{marker_line}\nPrüfurteil {answer['urteil']} zu PR #{ctx.pr} ({reviewer}, Runde {rounds})."
+        note = (f"{marker_line}\nPrüfurteil {answer['urteil']} zu PR #{ctx.pr} "
+                f"({reviewer}, {round_label}).")
         try:
             lib.add_comment(ctx.issue, note, cwd=ctx.root)
         except lib.FabrikError as exc:
