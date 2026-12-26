@@ -504,8 +504,8 @@ def record(ctx, answer, reviewer, slice_spec, stage, sheet_hash, pending_digest)
         try:
             lib.add_comment(ctx.issue, note, cwd=ctx.root)
         except lib.FabrikError as exc:
-            command = ["gh", "api", "--method", "POST", f"repos/{{owner}}/{{repo}}/issues/{ctx.issue}/comments",
-                       "-f", f"body={note}"]
+            command = ["gh", "api", *lib.own_host(ctx.root), "--method", "POST",
+                       f"repos/{{owner}}/{{repo}}/issues/{ctx.issue}/comments", "-f", f"body={note}"]
             # The PR already carries the verdict, so a second run would stop at exit 5.
             print(f"Das Urteil steht am PR, der Eintrag am Issue fehlt ({exc}). Ohne ihn zählt die "
                   f"Runde nicht. Bitte genau so nachtragen:\n{shlex.join(command)}")

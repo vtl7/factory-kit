@@ -85,7 +85,7 @@ class WaitTest(RepoCase):
             runs, checks = state
             key, found = (("workflow_runs", runs) if "/actions/runs?" in path else
                           ("check_runs", checks) if "/check-runs?" in path else ("statuses", []))
-            return 0, json.dumps([{"total_count": len(found), key: found}]), ""
+            return 0, json.dumps({"total_count": len(found), key: found}), ""
 
         sha = pr_json()["headRefOid"]
         self.pull_data = {"number": 7, "state": "open", "mergeable": True, "head": {"sha": sha}}

@@ -34,7 +34,7 @@ class ReadTest(RepoCase):
             with self.subTest(part=part):
                 fake = FakeGh().pull(pr_json(files=["README.md", "src/auth/a.py"]))
                 real = fake._rest
-                fake._rest = lambda args: (0, json.dumps([page]), "") if part in args[-1] else real(args)
+                fake._rest = lambda args: (0, json.dumps(page), "") if part in args[-1] else real(args)
                 with self.assertRaisesRegex(lib.FabrikError, "unvollständig"):
                     self.info(fake)
 
@@ -81,6 +81,67 @@ class ReadTest(RepoCase):
             self.info(pr_json(), None)
         self.assertEqual(self.fake.calls[0][-1], f"{HERE}/pulls?state=open&head={{owner}}%3A"
                                                  "repo-x%2F%7Bowner%7D%26state%3Dall&per_page=100")
+
+    def test_checked_out_pr_is_not_mistaken_for_one_with_the_same_branch(self):
+        config = {"remote": "origin", "merge": "refs/pull/12/head"}
+        for key, value in config.items():
+            git(self.repo, "config", f"branch.work.{key}", value)
+        with self.assertRaisesRegex(lib.FabrikError, "pulls/12"):  # PR 7 has the same branch name
+            self.info(pr_json(), None)
+        git(self.repo, "config", "branch.work.merge", "refs/heads/work")
+        git(self.repo, "remote", "add", "origin", "https://example.com/o/r.git")
+        git(self.repo, "remote", "add", "fork", "git@example.com:someone/r.git")
+        own = pr_json()["url"].split("/pull/")[0]
+        for key, value, allowed in (("remote", own, True), ("remote", "origin", True), ("remote", "ssh://git@example.com/O/R/", True),
+                                    ("pushRemote", "fork", False), ("pushRemote", "origin", True),
+                                    ("remote", "https://example.com/someone/r.git", False), ("remote", "fork", False)):
+            git(self.repo, "config", f"branch.work.{key}", value)
+            with self.subTest(key=key, value=value):
+                if allowed:
+                    self.assertEqual(self.info(pr_json(), None)["number"], 7)
+                else:
+                    with self.assertRaisesRegex(lib.FabrikError, "anderen Repo.*PR-Nummer"):
+                        self.info(pr_json(), None)
+
+    def test_pages_are_read_with_every_gh_version(self):
+        page = {"total_count": 2, "check_runs": [check()]}
+        for out, key in ((json.dumps(page) + "\n" + json.dumps(page), "check_runs"), ("[1][2]", None), ("[1,2]\n", None)):
+            fake = FakeGh().on(["api"], out)
+            with self.subTest(out=out), mock.patch.object(lib, "_run_impl", fake):
+                self.assertEqual(len(lib.rest_list("/x", key=key, cwd=self.repo)), 2)
+                self.assertNotIn("--slurp", fake.calls[-1])  # only since gh 2.48
+        for out in ("", "{}", "[1]{}"):
+            with self.subTest(out=out), mock.patch.object(lib, "_run_impl", FakeGh().on(["api"], out)), \
+                    self.assertRaisesRegex(lib.FabrikError, "nicht lesbar"):
+                lib.rest_list("/x", cwd=self.repo)
+
+    def host_of_calls(self, known="example.com", **env):
+        fake = FakeGh().pull(pr_json()).on(["auth", "token"], lambda args: (0, "x", "") if args[-1] == known else (1, "", ""))
+        with mock.patch.object(lib, "_run_impl", fake), mock.patch.dict("os.environ", env):
+            lib.pr_info(7, cwd=self.repo, parts=())
+            lib.add_comment(7, "x", cwd=self.repo)
+        read, write = fake.called("api")
+        hosts = [call[call.index("--hostname") + 1] if "--hostname" in call else None for call in (read, write)]
+        self.assertEqual(hosts[0], hosts[1])
+        return hosts[0]
+
+    def test_own_repo_is_asked_at_its_own_server(self):
+        self.assertIsNone(self.host_of_calls())
+        git(self.repo, "remote", "add", "origin", "https://github.com/o/r.git")
+        for url, expected in (("https://example.com/o/r.git", "example.com"), ("git@example.com:o/r", "example.com"),
+                              ("ssh://git@example.com:22/o/r", "example.com"), ("github.com:o/r.git", None),
+                              ("http://127.0.0.1:999/git/o/r", None), ("alias:o/r", None), ("/srv/o/r.git", None)):
+            git(self.repo, "remote", "set-url", "origin", url)
+            with self.subTest(url=url):
+                self.assertEqual(self.host_of_calls(), expected)
+        git(self.repo, "remote", "set-url", "origin", "https://example.com/o/r.git")
+        self.assertIsNone(self.host_of_calls(GH_REPO="o/r"))
+        self.assertIsNone(self.host_of_calls(GH_HOST="example.com"))  # gh api follows it by itself
+        self.assertEqual(self.host_of_calls(GH_REPO="other.example.com/o/r"), "other.example.com")
+        git(self.repo, "remote", "add", "upstream", "https://github.com/o/r.git")  # gh prefers upstream
+        self.assertIsNone(self.host_of_calls())
+        git(self.repo, "config", "remote.origin.gh-resolved", "base")
+        self.assertEqual(self.host_of_calls(), "example.com")
 
     def test_unreadable_repo_name_is_an_error(self):
         for repo in ("o", "a/b/c/d", "$REPO", "o/r?x=1", "{owner}/other"):

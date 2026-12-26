@@ -28,6 +28,9 @@ Solange die Hauptnummer 0 ist, kann jede Nebenversion (0.x) Inkompatibles mitbri
 
 - Lange Listen werden vollständig gelesen: Dateien, Kommentare, Prüfläufe und Commits eines PR. Fehlt ein Teil, bricht das Skript ab, statt mit dem Rest weiterzurechnen.
 - Gibt es zum selben Commit mehrere Läufe des Gates, zählt der neueste.
+- Bei einem Merge ohne PR-Nummer prüft der Stufen-Hook nicht mehr einen fremden PR, dessen Branch nur gleich heißt. Nach `gh pr checkout` zählt der ausgecheckte PR. Gehört der Branch zu einem anderen Repo, etwa einem Fork, sperrt der Hook und verlangt die Nummer.
+- Die Skripte lesen Listen auch mit einem `gh` vor 2.48, wie es Ubuntu mitliefert.
+- Liegt das Repo auf einem eigenen GitHub-Server, fragen die Skripte diesen, auch wenn `gh` zusätzlich bei github.com angemeldet ist.
 - Der Stufen-Hook erkennt das Ziel-Repo beim Merge in jeder Schreibweise: `--repo=…`, `-R…`, vor `merge`, nach einem Zeilenumbruch mit `\` und über `GH_REPO`. Bisher prüfte er dann den PR mit derselben Nummer im aktuellen Repo oder übersah den Merge.
 
 ## 0.6.1 – 2026-12-26
