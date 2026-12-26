@@ -10,8 +10,9 @@ Solange die Hauptnummer 0 ist, kann jede Nebenversion (0.x) Inkompatibles mitbri
 
 ### Hinzugefügt
 
-- Datensammlung, Scheibe 1: Zu jedem Eintrag im Nutzungsprotokoll entsteht ein geprüftes Ereignis ohne Freitext unter `~/.fabrik/puffer/`, getrennt je Projekt. Bau- und Prüfläufe tragen ihre Dauer, Bauläufe auch die Scheibe. Der Puffer bleibt lokal, gesendet wird nichts. `daten: aus` in `.fabrik/fabrik.yml` schaltet ihn ab.
+- Datensammlung, Scheibe 1: Zu jedem Eintrag im Nutzungsprotokoll entsteht ein geprüftes Ereignis ohne Freitext unter `~/.fabrik/puffer/`, getrennt je Projekt. Bau- und Prüfläufe tragen ihre Dauer, Bauläufe auch die Scheibe. `daten: aus` in `.fabrik/fabrik.yml` schaltet ihn ab.
 - `usage.py uebernehmen` überträgt ältere Einträge des aktuellen Projekts aus `usage.jsonl` in den Puffer.
+- Datensammlung, Scheibe 2: `fabrik daten einrichten` legt ein eigenes privates Daten-Repo an oder prüft es, `fabrik daten senden` überträgt den Puffer, `fabrik daten status` zeigt den Stand. `fabrik init` trägt das Projekt ein. Ist ein Daten-Repo eingerichtet, senden Bau und Prüfung am Ende von selbst. Ohne Einrichtung wird nichts gesendet.
 
 ## 0.5.5 – 2026-12-25
 

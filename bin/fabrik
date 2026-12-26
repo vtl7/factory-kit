@@ -4,6 +4,7 @@
   fabrik init  [--no-github] [--yes]     im Projektordner ausführen
   fabrik setup [--partner codex|keiner]  einmal je Rechner
   fabrik version                         Kit-Version, im Projekt auch die eingebundene
+  fabrik daten einrichten|senden|status  Ereignisse im eigenen privaten Daten-Repo sammeln
 """
 
 import argparse
@@ -17,6 +18,7 @@ from pathlib import Path
 
 KIT = Path(__file__).resolve().parent.parent / "kit"
 sys.path.insert(0, str(KIT / "fabrik"))
+import daten  # noqa: E402
 import fabrik_lib as lib  # noqa: E402
 
 SKILLS = ("auftrag", "bauen", "pruefen", "abnahme")
@@ -201,6 +203,16 @@ def setup_github(root, report):
                   + ("eingeschaltet" if code == 0 else "FEHLER " + err.strip()))
 
 
+def register_data(root, name, report):
+    """A failure is only reported: the kit itself is bound in either way."""
+    try:
+        entered = daten.register(root, name)
+        if entered:
+            report.append(f"  Daten-Repo: eingetragen als {entered}")
+    except (lib.FabrikError, OSError, ValueError) as exc:
+        report.append(f"  Daten-Repo: FEHLER {exc}")
+
+
 # --- Commands -----------------------------------------------------------------------
 
 def make_ask(assume_yes):
@@ -235,6 +247,7 @@ def cmd_init(args):
     install_workflow(root, main_branch, report)
     if not args.no_github:
         setup_github(root, report)
+        register_data(root, args.kennung, report)
     say("\n".join(report))
     if not config.get("check"):
         say("\nAchtung: 'check' fehlt in .fabrik/fabrik.yml. Ohne Prüfbefehl bleibt das Gate rot.")
@@ -328,11 +341,13 @@ def main(argv=None):
     p = sub.add_parser("init", help="Kit in das Projekt im aktuellen Ordner einbinden")
     p.add_argument("--no-github", action="store_true", help="keine Labels, keine Repo-Einstellung")
     p.add_argument("--yes", action="store_true", help="nichts fragen, Erkanntes übernehmen")
+    p.add_argument("--kennung", help="Kennung des Projekts im Daten-Repo, sonst der Repo-Name")
     p = sub.add_parser("setup", help="Rechner prüfen: gh und Partner")
     p.add_argument("--partner", choices=("codex", "keiner"))
     sub.add_parser("version", help="Version des Kits und des eingebundenen Stands zeigen")
+    daten.add_commands(sub.add_parser("daten", help="Ereignisse im eigenen privaten Daten-Repo sammeln"))
     args = parser.parse_args(argv)
-    commands = {"init": cmd_init, "setup": cmd_setup, "version": cmd_version}
+    commands = {"init": cmd_init, "setup": cmd_setup, "version": cmd_version, "daten": daten.execute}
     try:
         return commands[args.cmd](args)
     except lib.FabrikError as exc:

@@ -22,6 +22,7 @@ if __name__ == "__main__":
     sys.dont_write_bytecode = True  # Der Start muss einen sauberen Arbeitsbaum vorfinden.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import codex_guard  # noqa: E402
+import daten  # noqa: E402
 import fabrik_lib as lib  # noqa: E402
 import usage  # noqa: E402
 
@@ -355,7 +356,8 @@ def wait(root, state_path, state, seconds):
                   slice_spec=state.get("slice"))
         state_path.unlink()
         exit_path.unlink(missing_ok=True)
-        return code
+    daten.send_quietly(root)
+    return code
 
 
 def main(argv=None):

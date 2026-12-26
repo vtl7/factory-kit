@@ -40,6 +40,7 @@ Im Projektordner:
 | `.claude/skills/{auftrag,bauen,pruefen,abnahme}/` | Ablauf vom Auftragsblatt bis zur Abnahme |
 | `.claude/fabrik/build.py` | Partnerbau starten und abholen. `build.py budget` zeigt Kontingente und Bremsentscheidungen. |
 | `.claude/fabrik/usage.py` | `snapshot` protokolliert lesbare Kontingente. `fabrik setup` zeigt den Crontab-Eintrag für alle 30 Minuten. |
+| `.claude/fabrik/daten.py` | Sendet gepufferte Ereignisse in das eigene private Daten-Repo, falls eingerichtet |
 | `.claude/fabrik/gate.py` | Prüfbefehl, geschützte Pfade, Rot-Grün-Probe |
 | `.claude/fabrik/risk.py` | Risikostufe T0 bis T3 nach Pfaden, Label an PR und Issue |
 | `.claude/fabrik/stage_hook.py` | PreToolUse-Hook: Merge, Push auf den Hauptzweig, Ship nach Stufe |
@@ -55,7 +56,15 @@ Im Projektordner:
 
 Hat der Partner mitgebaut, prüft ein frischer Claude-Subagent. Ab 90 % im 5-Stunden-Fenster wartet der Auftrag auf den Reset. Nur mit Label `Dringend` darf Claude bei freiem eigenem Kontingent übernehmen. `fabrik init` legt das Label an. Das Nutzungsprotokoll liegt in `~/.fabrik/usage.jsonl`. `FABRIK_USAGE_LOG` überschreibt den Pfad.
 
-Zu jedem Eintrag legt das Kit daneben unter `puffer/` ein Ereignis ohne Freitext ab, getrennt je Projekt. Es bleibt auf diesem Rechner. `daten: aus` in `.fabrik/fabrik.yml` schaltet das ab. `python3 .claude/fabrik/usage.py uebernehmen` überträgt ältere Einträge des Projekts. Format und Zweck: [`docs/datensammlung.md`](docs/datensammlung.md).
+Zu jedem Eintrag legt das Kit daneben unter `puffer/` ein Ereignis ohne Freitext ab, getrennt je Projekt. Es bleibt auf diesem Rechner, solange kein Daten-Repo eingerichtet ist. `daten: aus` in `.fabrik/fabrik.yml` schaltet das ab. `python3 .claude/fabrik/usage.py uebernehmen` überträgt ältere Einträge des Projekts. Format und Zweck: [`docs/datensammlung.md`](docs/datensammlung.md).
+
+Wer die Ereignisse aller eigenen Projekte zusammenführen will, richtet einmal ein eigenes privates Daten-Repo ein:
+
+```bash
+~/factory-kit/bin/fabrik daten einrichten --repo <konto>/<name>
+```
+
+Danach trägt `fabrik init` jedes Projekt dort ein, und Bau und Prüfung senden am Ende von selbst. Ist das Repo nicht privat, geht nichts hinaus. `fabrik daten status` zeigt Ziel, Puffer und Projekte, `fabrik daten senden` sendet sofort.
 
 ## Versionen
 

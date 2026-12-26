@@ -21,7 +21,8 @@ main_branch: __MAIN__
 # Form 'Schlüssel: Wert'. Gebaut-von setzt das Kit selbst.
 commit_trailers: []
 timeout_s: 1800
-# Ereignisse ohne Freitext lokal unter ~/.fabrik/puffer/ sammeln: an oder aus.
+# Ereignisse ohne Freitext sammeln: an oder aus. Sie bleiben auf dem Rechner,
+# bis 'fabrik daten einrichten' ein eigenes privates Daten-Repo festlegt.
 daten: an
 
 # Eigene Pfade für die Risikokategorien des Kits (Kategorien ergänzen, nie streichen).

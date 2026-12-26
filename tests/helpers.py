@@ -50,7 +50,8 @@ class RepoCase(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp(prefix="fabrik-test-"))
         self.usage_log = self.tmp / "usage.jsonl"
-        patcher = mock.patch.dict(os.environ, FABRIK_USAGE_LOG=str(self.usage_log))
+        patcher = mock.patch.dict(os.environ, FABRIK_USAGE_LOG=str(self.usage_log),
+                                  FABRIK_DATEN_FILE=str(self.tmp / "daten.yml"))
         patcher.start()
         self.addCleanup(patcher.stop)
         self.repo = self.tmp / "repo"

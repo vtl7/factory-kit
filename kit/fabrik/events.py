@@ -185,7 +185,7 @@ def buffer_path(base, repo):
     return base / "puffer" / name / "ereignisse.jsonl"
 
 
-def _append(path, events):
+def append(path, events):
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a", encoding="utf-8") as stream:
         fcntl.flock(stream, fcntl.LOCK_EX)
@@ -197,12 +197,13 @@ def record(root, base, entry, duration=None, slice_spec=None):
     try:
         if enabled(root):
             event = from_usage(entry, duration, slice_spec, kit_version())
-            _append(buffer_path(base, entry["repo"]), [event])
+            append(buffer_path(base, entry["repo"]), [event])
     except Exception as exc:
         print(f"Warnung: Ereignis konnte nicht gepuffert werden: {exc}", file=sys.stderr)
 
 
-def _key(event):
+def key(event):
+    """What makes two events the same."""
     # Dauer und Scheibe stehen nur im Puffer. Ein Vergleich ganzer Zeilen fände Doppel deshalb nicht.
     return event["zeit"], event["ereignis"]
 
@@ -218,20 +219,26 @@ def _parse(lines):
             yield entry if isinstance(entry, dict) else None
 
 
-def adopt(usage_log, repo):
-    """Copy the entries of one project from usage.jsonl. Returns (added, known, broken)."""
+def read_keys(path):
+    if not path.is_file():
+        return set()
+    return {key(event) for event in _parse(path.read_text(encoding="utf-8", errors="replace"))
+            if event and isinstance(event.get("zeit"), str) and isinstance(event.get("ereignis"), str)}
+
+
+def adopt(usage_log, repo, sent=()):
+    """Copy the entries of one project from usage.jsonl. Returns (added, known, broken).
+
+    sent holds the keys of events that already left the buffer.
+    """
     path = buffer_path(usage_log.parent, repo)
-    seen = set()
     added, known, broken = [], 0, 0
     if not usage_log.is_file():
         return 0, 0, 0
     with usage_log.open(encoding="utf-8", errors="replace") as stream:
         # usage.log() puffert unter derselben Sperre. So entsteht kein Doppel neben einem laufenden Bau.
         fcntl.flock(stream, fcntl.LOCK_EX)
-        if path.is_file():
-            for event in _parse(path.read_text(encoding="utf-8", errors="replace")):
-                if event and "zeit" in event and "ereignis" in event:
-                    seen.add(_key(event))
+        seen = read_keys(path) | set(sent)
         for entry in _parse(stream.read()):
             if entry is None:
                 broken += 1
@@ -243,11 +250,11 @@ def adopt(usage_log, repo):
             except lib.FabrikError:
                 broken += 1
                 continue
-            if _key(event) in seen:
+            if key(event) in seen:
                 known += 1
                 continue
-            seen.add(_key(event))
+            seen.add(key(event))
             added.append(event)
         if added:
-            _append(path, added)
+            append(path, added)
     return len(added), known, broken
