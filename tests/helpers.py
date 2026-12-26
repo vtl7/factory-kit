@@ -56,6 +56,8 @@ class RepoCase(unittest.TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
         os.environ.pop("CLAUDE_CODE_REMOTE", None)  # die Tests laufen auch in Cloud-Sitzungen
+        for name in ("GH_REPO", "GH_HOST"):
+            os.environ.pop(name, None)
         self.repo = self.tmp / "repo"
         self.repo.mkdir()
         git(self.repo, "init", "-q", "-b", "main")
@@ -222,8 +224,8 @@ class FakeGh:
         pages = [{"total_commits" if kind == "compare" else "total_count": len(found), key: chunk} if key else chunk
                  for chunk in chunks]
         if "--paginate" not in args:
-            pages = pages[0]
-        return 0, json.dumps(pages), ""
+            pages = pages[:1]
+        return 0, "".join(map(json.dumps, pages)), ""  # wie gh ohne --slurp: Seite für Seite
 
 
 def _get(data):

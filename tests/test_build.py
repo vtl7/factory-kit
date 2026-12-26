@@ -29,11 +29,11 @@ class BuildCase(RepoCase):
 case "$*" in
   'api repos/{owner}/{repo}/issues/3')
     printf '{"title":"Ein Auftrag","body":"Das Ziel des Auftrags","labels":%s}\\n' "${TEST_LABELS:-[]}" ;;
-  'api --paginate --slurp repos/{owner}/{repo}/issues/3/comments?per_page=100')
+  'api --paginate repos/{owner}/{repo}/issues/3/comments?per_page=100')
     if [ -s "$TEST_MARKER" ]; then
-      python3 -c 'import json, sys; print(json.dumps([[{"body": open(sys.argv[1]).read(), "author_association": "OWNER", "user": {"login": "owner"}}]]))' "$TEST_MARKER"
+      python3 -c 'import json, sys; print(json.dumps([{"body": open(sys.argv[1]).read(), "author_association": "OWNER", "user": {"login": "owner"}}]))' "$TEST_MARKER"
     else
-      echo '[[]]'
+      echo '[]'
     fi ;;
   'api --method POST --input - repos/{owner}/{repo}/issues/3/comments')
     python3 -c 'import json, sys; open(sys.argv[1], "w").write(json.load(sys.stdin)["body"])' "$TEST_MARKER" ;;

@@ -469,7 +469,33 @@ def run(args, cwd=None, input_text=None, timeout=None):
     return _run_impl(args, cwd=cwd, input_text=input_text, timeout=timeout)
 
 
+def own_host(cwd=None):
+    """gh options for the server of the folder's repo. 'gh api' fills in {owner}/{repo}, but asks its default server."""
+    named = os.environ.get("GH_REPO") or ""
+    if named or os.environ.get("GH_HOST"):
+        return ["--hostname", named.split("/")[0]] if named.count("/") == 2 else []
+    code, out, _ = run(["git", "config", "--get-regexp", r"^remote\..*\.(url|gh-resolved)$"], cwd=cwd)
+    entries = [line.partition(" ")[::2] for line in out.splitlines()] if code == 0 else []
+    resolved = {key.rsplit(".", 1)[0] for key, _ in entries if key.endswith(".gh-resolved")}
+    order = ["remote.origin", "remote.github", "remote.upstream"]  # wie gh: upstream vor github vor origin
+    remotes = [(key.rsplit(".", 1)[0], url) for key, url in entries if key.endswith(".url")]
+    remotes.sort(key=lambda r: (r[0] in resolved, order.index(r[0]) if r[0] in order else -1), reverse=True)
+    for _, url in remotes:
+        match = re.match(r"(?:[\w+]+://)?(?:[^@/]+@)?([^/:@]+)[:/]", url)
+        if not match:
+            continue
+        if match[1].lower() in ("github.com", "www.github.com", "ssh.github.com"):
+            return []
+        # Nur Server, bei denen gh angemeldet ist. Sonst ist es ein SSH-Kürzel oder ein Proxy.
+        code, token, _ = run(["gh", "auth", "token", "--hostname", match[1]], cwd=cwd)
+        if code == 0 and token.strip():
+            return ["--hostname", match[1]]
+    return []
+
+
 def gh(args, cwd=None, input_text=None):
+    if args[0] == "api" and "--hostname" not in args and any("{owner}/{repo}" in arg for arg in args):
+        args = ["api", *own_host(cwd), *args[1:]]
     code, out, err = run(["gh", *args], cwd=cwd, input_text=input_text)
     if code != 0:
         address = next((arg for arg in args if arg.startswith("repos/")), None)
@@ -501,12 +527,22 @@ def rest(path, repo=None, cwd=None):
     return gh_json(["api", *host, f"repos/{name}{path}"], cwd=cwd)
 
 
+def _documents(text):
+    """JSON documents printed one after another. 'gh api --slurp' would join the pages, but needs gh 2.48."""
+    decoder, found, text = json.JSONDecoder(), [], text.strip()
+    while text:
+        data, end = decoder.raw_decode(text)
+        found.append(data)
+        text = text[end:].lstrip()
+    return found
+
+
 def rest_list(path, repo=None, key=None, cwd=None):
     """All entries of a list, page by page. key: where GitHub wraps the list in an object with a count."""
     host, name = _repo_args(repo)
-    pages = gh_json(["api", *host, "--paginate", "--slurp",
-                     f"repos/{name}{path}{'&' if '?' in path else '?'}per_page=100"], cwd=cwd)
-    if not isinstance(pages, list):
+    pages = _documents(gh(["api", *host, "--paginate",
+                           f"repos/{name}{path}{'&' if '?' in path else '?'}per_page=100"], cwd=cwd))
+    if not pages or not all(isinstance(page, dict if key else list) for page in pages):
         raise FabrikError(f"Liste {path} nicht lesbar.")
     entries = [entry for page in pages for entry in (page[key] if key else page)]
     total = max((page.get("total_count", page.get("total_commits", 0)) for page in pages), default=0) if key else 0
@@ -619,13 +655,33 @@ def pull_diff(number, repo=None, cwd=None):
     return gh(["api", *host, "-H", "Accept: application/vnd.github.v3.diff", f"repos/{name}/pulls/{number}"], cwd=cwd)
 
 
+def _git_config(key, cwd):
+    code, out, _ = run(["git", "config", "--get", key], cwd=cwd)
+    return out.strip() if code == 0 else ""
+
+
+def _branch_repos(branch, cwd):
+    """owner/repo of every remote this branch is pulled from or pushed to, in lower case."""
+    push = _git_config(f"branch.{branch}.pushRemote", cwd) or _git_config("remote.pushDefault", cwd)
+    found = set()
+    for remote in {push, _git_config(f"branch.{branch}.remote", cwd)} - {"", "."}:
+        code, out, _ = run(["git", "remote", "get-url", remote], cwd=cwd)
+        url = out.strip() if code == 0 else remote  # 'gh pr checkout' trägt bei Forks die Adresse selbst ein
+        found.add("/".join(re.split(r"[/:]", url.rstrip("/").removesuffix(".git"))[-2:]).lower())
+    return found
+
+
 def _open_pull(branch, repo, cwd):
     """Number of the one open PR of this branch. Anything unclear is an error, not a guess."""
-    names = {branch}
+    names, sources = {branch}, set()
     if not branch:
         current = git(["rev-parse", "--abbrev-ref", "HEAD"], cwd=cwd).strip()
-        code, out, _ = run(["git", "config", "--get", f"branch.{current}.merge"], cwd=cwd)
-        names = {current} | ({out.strip().replace("refs/heads/", "", 1)} if code == 0 else set())
+        merge = _git_config(f"branch.{current}.merge", cwd)
+        checked_out = re.fullmatch(r"refs/pull/(\d+)/head", merge)  # so legt 'gh pr checkout' manche Branches an
+        if checked_out:
+            return int(checked_out[1])
+        names = {current} | ({merge.replace("refs/heads/", "", 1)} if merge else set())
+        sources = _branch_repos(current, cwd)
     numbers = set()
     _, name = _repo_args(repo)
     for name_at_github in names:
@@ -635,6 +691,9 @@ def _open_pull(branch, repo, cwd):
             # GitHub übergeht einen Filter, den es nicht versteht. Deshalb hier noch einmal.
             head, base = entry["head"], entry["base"]
             if head["ref"] == name_at_github and (head.get("repo") or {}).get("full_name") == base["repo"]["full_name"]:
+                if sources - {base["repo"]["full_name"].lower()}:
+                    raise FabrikError(f"Der aktuelle Branch gehört zu einem anderen Repo als PR #{entry['number']} "
+                                      "mit gleichem Branchnamen. Bitte die PR-Nummer angeben.")
                 numbers.add(entry["number"])
     if len(numbers) != 1:
         raise FabrikError(f"Zum Branch {' oder '.join(sorted(names))} gibt es nicht genau einen offenen PR, sondern "

@@ -8,6 +8,12 @@ Solange die Hauptnummer 0 ist, kann jede Nebenversion (0.x) Inkompatibles mitbri
 
 ## Unveröffentlicht
 
+### Behoben
+
+- Bei einem Merge ohne PR-Nummer prüft der Stufen-Hook nicht mehr einen fremden PR, dessen Branch nur gleich heißt. Nach `gh pr checkout` zählt der ausgecheckte PR. Gehört der Branch zu einem anderen Repo, etwa einem Fork, sperrt der Hook und verlangt die Nummer.
+- Die Skripte lesen Listen auch mit einem `gh` vor 2.48, wie es Ubuntu mitliefert.
+- Liegt das Repo auf einem eigenen GitHub-Server, fragen die Skripte diesen, auch wenn `gh` zusätzlich bei github.com angemeldet ist.
+
 ## 0.7.0 – 2026-12-26
 
 ### Hinzugefügt
