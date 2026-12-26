@@ -161,7 +161,11 @@ def enabled(root):
     """False with 'daten: aus'. An unclear setting is an error, so nothing is collected by mistake."""
     if not (Path(root) / lib.CONFIG_PATH).is_file():
         return True
-    value = lib.load_config(root)["daten"]
+    return switched_on(lib.load_config(root))
+
+
+def switched_on(config):
+    value = config["daten"]
     if value in ("an", True):
         return True
     if value in ("aus", False):

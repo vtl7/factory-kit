@@ -8,15 +8,17 @@ import sys
 import threading
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
+from datetime import datetime
 from unittest import mock
 
-from helpers import ROOT, FakeGh, RepoCase, git, lib, quota_json
+from helpers import ROOT, FakeGh, RepoCase, git, lib, quota_json, verdict_comment
 from test_build import BuildCase
 from test_codex_guard import GuardCase
 from test_init import InitCase
 import daten
 import events
 import review
+import snapshots
 import usage
 
 DATA = "own/daten"
@@ -342,6 +344,246 @@ class SendTest(DataCase):
         self.assertIn("own/probe: 0 Ereignisse, 0 Bytes", out)
         self.assertIn("probe: own/probe, seit", out)
         self.assertIn(DATA, out)
+
+
+SECRET = "Geheimer Freitext"
+NO_ACCESS = (1, "", "GraphQL: Could not resolve to a Repository")
+
+
+def note(body, login="owner", association="OWNER", at="2026-01-03T10:00:00Z"):
+    return {"body": body, "createdAt": at, "author": {"login": login}, "authorAssociation": association,
+            "url": "https://github.com/own/probe/issues/3#issuecomment-1"}
+
+
+def node(number, updated="2026-01-04T10:00:00Z", comments=(), commits=None, labels=(), **extra):
+    found = {"id": f"N{number}", "number": number, "body": "", "createdAt": "2026-01-02T10:00:00Z",
+             "closedAt": None, "updatedAt": updated, "labels": {"nodes": [{"name": name} for name in labels]},
+             "comments": list(comments), **extra}
+    if commits is not None:
+        found.update({"mergedAt": None, "headRefName": "work", **extra},
+                     commits=[{"commit": {"message": message}} for message in commits])
+    return found
+
+
+class GitHub:
+    """Answers the GraphQL queries of snapshots.py. Lists come in pages of two entries."""
+
+    def __init__(self):
+        self.repos = {}
+        self.before = None
+
+    def add(self, repo, issues=(), pulls=(), config="daten: an\n"):
+        self.repos[repo] = {"issues": list(issues), "pullRequests": list(pulls), "config": config}
+
+    @staticmethod
+    def page(entries, after):
+        start = int(after or 0)
+        return {"nodes": entries[start:start + 2],
+                "pageInfo": {"hasNextPage": start + 2 < len(entries), "endCursor": str(start + 2)}}
+
+    def nested(self, entry):
+        return {**entry, **{key: self.page(entry[key], None) for key in ("comments", "commits") if key in entry}}
+
+    def __call__(self, args):
+        values = dict(arg.split("=", 1) for arg in args[2:] if arg != "-f")
+        query, after = values["query"], values.get("after")
+        if "id" in values:
+            found = next(entry for repo in self.repos.values() for kind in ("issues", "pullRequests")
+                         for entry in repo[kind] if entry["id"] == values["id"])
+            name = "commits" if "{commits(" in query else "comments"
+            return 0, json.dumps({"data": {"node": {name: self.page(found[name], after)}}}), ""
+        repo = self.repos.get(f"{values['owner']}/{values['name']}")
+        if repo is None:
+            return NO_ACCESS
+        if "object(" in query:
+            result = {"object": None if repo["config"] is None else {"text": repo["config"]}}
+        else:
+            if self.before:
+                action, self.before = self.before, None
+                action()
+            kind = "pullRequests" if "pullRequests(" in query else "issues"
+            page = self.page(sorted(repo[kind], key=lambda entry: entry["updatedAt"], reverse=True), after)
+            result = {kind: {**page, "nodes": [self.nested(entry) for entry in page["nodes"]]}}
+        return 0, json.dumps({"data": {"repository": result}}), ""
+
+
+class CollectTest(DataCase):
+    def setUp(self):
+        super().setUp()
+        self.github = GitHub()
+        self.fake.on(["api", "graphql"], self.github)
+        self.fake.on(["api", "--hostname", "github.com", "repos/own/probe/collaborators/reader/permission"], {"permission": "read"})
+        self.fake.on(["api", "--hostname", "github.com", "repos/own/probe/collaborators/writer/permission"], {"permission": "write"})
+        self.set_up()
+
+    def snapshots(self, project="probe"):
+        found = [json.loads(self.remote.read(name)) for name in self.remote.files()
+                 if name.startswith(f"github/{project}/")]
+        for snapshot in found:
+            snapshots.check(snapshot)
+        return found
+
+    def commits(self):
+        return int(git(self.remote.path, "rev-list", "--count", "main"))
+
+    def at(self, moment):
+        clock = mock.patch.object(snapshots, "datetime", wraps=datetime)
+        clock.start().now.return_value = datetime.fromisoformat(moment)
+        self.addCleanup(clock.stop)
+
+    def test_issue_fields(self):
+        self.github.add("own/probe", [
+            node(3, body="**Größe:** M, gebaut in zwei Schritten", labels=["Stapel", "T1", "T2", "Eigenes Label"],
+                 closedAt="2026-01-05T10:00:00Z",
+                 comments=[note("Eingriff: Rechner neu gestartet"), note("kein Eingriff: nur Text"),
+                           note("Eingriff: zweiter", "writer", "MEMBER", "2026-01-04T10:00:00Z")]),
+            node(4, body="Größe: S, M oder L"), node(5)])
+        self.assertIn("probe: 3 Issues und 0 PRs", self.call("sammeln"))
+        [snapshot] = self.snapshots()
+        self.assertEqual(snapshot["issues"], [
+            {"nummer": 3, "angelegt": "2026-01-02T10:00:00+00:00", "geschlossen": "2026-01-05T10:00:00+00:00",
+             "groesse": "M", "stufe": "T2", "labels": ["Stapel"],
+             "eingriffe": ["2026-01-03T10:00:00+00:00", "2026-01-04T10:00:00+00:00"]},
+            {"nummer": 4, "angelegt": "2026-01-02T10:00:00+00:00"},
+            {"nummer": 5, "angelegt": "2026-01-02T10:00:00+00:00"}])
+
+    def test_pull_fields_with_verdicts_beyond_the_first_page(self):
+        marker = {"pruefer": "codex", "stufe": "tief", "slice": "1/2", "runde": 1}
+        self.github.add("own/probe", pulls=[node(
+            7, body="Refs #3 und Refs #4", labels=["T2"], mergedAt="2026-01-05T10:00:00Z",
+            commits=["Eins\n\nGebaut-von: codex", "Zwei", "Drei\n\nGebaut-von: anderer"],
+            comments=[note(verdict_comment("CHANGES", **marker)), note("Text"),
+                      note(verdict_comment("APPROVE", pruefer="claude", stufe="tief", runde=1))])])
+        self.call("sammeln")
+        zeit = "2026-01-03T10:00:00+00:00"
+        self.assertEqual(self.snapshots()[0]["prs"], [
+            {"nummer": 7, "angelegt": "2026-01-02T10:00:00+00:00", "stufe": "T2", "issues": [3, 4],
+             "gemergt": "2026-01-05T10:00:00+00:00", "gebaut_von": ["anderer", "codex"], "urteile": [
+                 {"urteil": "CHANGES", "scheibe": "1/2", "zeit": zeit, "pruefer": "codex", "runde": 1, "stufe": "tief"},
+                 {"urteil": "APPROVE", "zeit": zeit, "pruefer": "claude", "runde": 1, "stufe": "tief"}]}])
+
+    def test_reverts_name_the_pull_request_if_known(self):
+        sha = "abc1234" + "0" * 33
+        self.fake.on(["api", "repos/own/probe/commits/abc1234/pulls"], [{"number": 7, "merge_commit_sha": sha}])
+        self.fake.on(["api", f"repos/own/probe/commits/{sha}/pulls"], [{"number": 7, "merge_commit_sha": sha}])
+        self.fake.on(["api", "repos/own/probe/commits/fff0000/pulls"], lambda args: (1, "", "HTTP 422"))
+        self.github.add("own/probe", pulls=[
+            node(8, commits=["x"], headRefName="fabrik/revert-abc1234"),
+            node(9, commits=["x"], headRefName="revert-6-fix/etwas"),
+            node(10, commits=[f'Revert "x"\n\nThis reverts commit {sha}.']),
+            node(11, commits=["x"], headRefName="fabrik/revert-fff0000"),
+            node(12, commits=["x\n\nThis reverts commit fff0000."]), node(13, commits=["x"])])
+        self.call("sammeln")
+        self.assertEqual([(pull.get("revert"), pull.get("revert_von")) for pull in self.snapshots()[0]["prs"]],
+                         [(True, 7), (True, 6), (True, 7), (True, None), (None, None), (None, None)])
+
+    def test_only_changes_after_the_first_snapshot(self):
+        self.github.add("own/probe", [node(number) for number in (1, 2, 3)])
+        self.at("2026-02-01T10:00:00+00:00")
+        self.call("sammeln")
+        before = self.commits()
+        self.assertIn("0 Issues und 0 PRs", self.call("sammeln"))
+        self.assertEqual(self.commits(), before)
+        self.github.repos["own/probe"]["issues"][1] = node(2, "2026-02-01T11:00:00Z", labels=["Stapel"])
+        self.at("2026-02-01T12:00:00+00:00")
+        self.assertIn("1 Issues und 0 PRs", self.call("sammeln"))
+        [snapshot] = self.snapshots()
+        self.assertEqual([entry["nummer"] for entry in snapshot["issues"]], [1, 2, 3])
+        self.assertEqual(snapshot["issues"][1]["labels"], ["Stapel"])
+        self.github.repos["own/probe"]["issues"].append(node(4, "2026-02-02T11:00:00Z"))
+        self.at("2026-02-03T10:00:00+00:00")
+        self.call("sammeln")
+        self.assertEqual([[entry["nummer"] for entry in found["issues"]] for found in self.snapshots()],
+                         [[1, 2, 3], [4]])
+        self.assertIn("github/probe/2026-02-03.json", self.remote.files())
+
+    def test_free_text_never_reaches_the_data_repo(self):
+        marker = verdict_comment("CHANGES", pruefer=SECRET, stufe=SECRET, slice=SECRET, runde=SECRET, grund=SECRET)
+        shared = {"body": SECRET, "title": SECRET, "labels": [SECRET], "comments": [
+            note(f"Eingriff: {SECRET}"), note(f"{marker}\n{SECRET}"), note(SECRET, login="owner")]}
+        self.github.add("own/probe", [node(3, **shared)], [node(
+            7, commits=[f"{SECRET}\n\nGebaut-von: {SECRET}"], headRefName=SECRET, **shared)])
+        self.call("sammeln")
+        content = "".join(self.remote.read(name) for name in self.remote.files())
+        for word in (*SECRET.split(), "owner"):
+            self.assertNotIn(word, content)
+        self.assertEqual(self.snapshots()[0]["prs"][0]["urteile"],
+                         [{"urteil": "CHANGES", "zeit": "2026-01-03T10:00:00+00:00"}])
+
+    def test_checker_refuses_unknown_fields_and_values(self):
+        good = {"schema": 1, "projekt": "probe", "stand": "2026-01-02T10:00:00+00:00", "prs": [],
+                "issues": [{"nummer": 1, "angelegt": "2026-01-02T10:00:00+00:00"}]}
+        snapshots.check(good)
+        issue = good["issues"][0]
+        for bad in ({**good, "titel": SECRET}, {**good, "issues": [{**issue, "titel": SECRET}]},
+                    {**good, "issues": [{**issue, "labels": [SECRET]}]}, {**good, "stand": SECRET},
+                    {**good, "issues": [{"nummer": 1}]}, {**good, "prs": None}, [], None):
+            with self.subTest(bad=bad), self.assertRaises(lib.FabrikError) as caught:
+                snapshots.check(bad)
+            self.assertNotIn(SECRET, str(caught.exception))
+
+    def test_only_accounts_with_write_access_count(self):
+        for login, association in (("reader", "CONTRIBUTOR"), ("github-actions", "NONE")):
+            with self.subTest(login=login):
+                foreign = [note("Eingriff: x", login, association),
+                           note(verdict_comment("APPROVE", pruefer="codex"), login, association)]
+                self.github.add("own/probe", [node(3, comments=foreign)], [node(7, comments=foreign, commits=["x"])])
+                self.call("sammeln")
+                [snapshot] = self.snapshots()
+                self.assertNotIn("eingriffe", snapshot["issues"][0])
+                self.assertNotIn("urteile", snapshot["prs"][0])
+
+    def test_switched_off_and_unreachable_projects(self):
+        for name in ("aus", "weg", "unklar", "ohne"):
+            git(self.repo, "remote", "set-url", "origin", f"https://example.com/own/{name}.git")
+            self.set_up()
+        self.github.add("own/probe", [node(1)])
+        self.github.add("own/aus", [node(1)], config="daten: aus\n")
+        self.github.add("own/unklar", [node(1)], config="daten: vielleicht\n")
+        self.github.add("own/ohne", [node(1)], config=None)
+        out = self.call("sammeln", code=1)
+        self.assertIn("aus: übersprungen", out)
+        for name in ("weg", "unklar"):
+            self.assertIn(f"{name}: NICHT gesammelt", out)
+        self.assertEqual({name.split("/")[1] for name in self.remote.files() if name.startswith("github/")},
+                         {"probe", "ohne"})
+
+    def test_nothing_leaves_unless_the_repo_is_private(self):
+        self.github.add("own/probe", [node(1)])
+        for visibility in ("PUBLIC", "INTERNAL"):
+            self.remote.visibility = visibility
+            self.assertIn("nicht privat", self.call("sammeln", code=2))
+        self.assertEqual(self.snapshots(), [])
+        self.assertEqual([call for call in self.fake.called("api", "graphql")], [])
+
+    def test_another_machine_was_faster(self):
+        self.github.add("own/probe", [node(1)])
+
+        def other():
+            clone = self.tmp / "anderer"
+            git(self.tmp, "clone", "-q", str(self.remote.path), str(clone))
+            (clone / "fremd.txt").write_text("x")
+            git(clone, "add", "-A")
+            git(clone, "commit", "-q", "-m", "x")
+            git(clone, "push", "-q", "origin", "HEAD:main")
+        self.github.before = other
+        self.call("sammeln")
+        self.assertIn("fremd.txt", self.remote.files())
+        self.assertEqual(len(self.snapshots()), 1)
+
+    def test_older_data_repo_gets_the_new_description(self):
+        self.github.add("own/probe", [node(1)])
+        old = daten.schema_text().replace(snapshots.schema_text(), "")
+        with mock.patch.object(daten, "schema_text", return_value=old):
+            self.call("sammeln")
+        self.assertNotIn("Abzüge", self.remote.read("schema.md"))
+        self.github.repos["own/probe"]["issues"].append(node(2, "2999-01-01T10:00:00Z"))
+        self.call("sammeln")
+        self.assertEqual(self.remote.read("schema.md"), daten.schema_text())
+
+    def test_without_setup_or_projects(self):
+        self.settings.unlink()
+        self.assertIn("Kein Daten-Repo", self.call("sammeln", code=2))
 
 
 class QuietSendTest(DataCase):

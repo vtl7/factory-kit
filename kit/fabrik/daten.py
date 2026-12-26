@@ -6,6 +6,7 @@
 
   daten.py einrichten --repo <konto>/<name> [--kennung NAME]
   daten.py senden
+  daten.py sammeln
   daten.py status
 
 Aufbau und Format des Daten-Repos beschreibt docs/datensammlung.md im Kit.
@@ -31,10 +32,12 @@ if __name__ == "__main__":
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import events  # noqa: E402
 import fabrik_lib as lib  # noqa: E402
+import snapshots  # noqa: E402
 import usage  # noqa: E402
 
 AUTO_LIMIT_S = 30
 MANUAL_LIMIT_S = 300
+COLLECT_LIMIT_S = 1800
 PUSH_ATTEMPTS = 4
 REPO = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+")
 # Wird Ordnername im Daten-Repo und Schlüssel in projekte.yml, deshalb enger als events.IDENTIFIER.
@@ -66,7 +69,8 @@ def schema_text():
             "Angelegt vom Fabrik-Kit. Eine Zeile JSON je Ereignis, nur mit diesen Feldern:\n\n"
             f"- Felder: {names(events.FIELDS)}\n- Pflicht: {names(events.REQUIRED)}\n"
             f"- `ereignis`: {names(events.EVENTS)}\n- `rolle`: {names(events.ROLES)}\n"
-            f"- `ergebnis`: {names(events.RESULTS)}\n- `zaehler`: {names(events.COUNTERS)}\n")
+            f"- `ergebnis`: {names(events.RESULTS)}\n- `zaehler`: {names(events.COUNTERS)}\n"
+            + snapshots.schema_text())
 
 
 class Store:
@@ -401,6 +405,48 @@ def sent_keys(repo):
                 for key in store.sent_keys(project)}
 
 
+# --- Collect from GitHub ------------------------------------------------------------
+
+def collect():
+    """Write a snapshot per project. Returns {project: (issues, prs), None if switched off, or an error}."""
+    settings = load_settings()
+    if settings is None:
+        raise lib.FabrikError("Kein Daten-Repo eingerichtet. Erst 'fabrik daten einrichten' ausführen.")
+    with store_lock(True):
+        store = Store(settings[0], COLLECT_LIMIT_S)
+        results = {}
+
+        def change():
+            # Ein neuer Versuch liest erneut: Der andere Rechner kann denselben Zeitraum gesammelt haben.
+            results.clear()
+            for project, entry in store.projects().items():
+                try:
+                    results[project] = snapshots.collect(
+                        store._run, store.clone / "github" / project, project, entry["repo"])
+                except (lib.FabrikError, OSError, ValueError, KeyError, TypeError) as exc:
+                    results[project] = exc
+            if any(isinstance(result, tuple) for result in results.values()):
+                (store.clone / "schema.md").write_text(schema_text(), encoding="utf-8")
+
+        store.publish(change, "Abzüge aus GitHub")
+        return results
+
+
+def print_collected(results):
+    for project, result in results.items():
+        if result is None:
+            print(f"{project}: übersprungen (daten: aus).")
+        elif isinstance(result, tuple):
+            print(f"{project}: {result[0]} Issues und {result[1]} PRs neu oder geändert.")
+        elif isinstance(result, lib.FabrikError):
+            print(f"{project}: NICHT gesammelt. {result}")
+        else:
+            print(f"{project}: NICHT gesammelt. Unerwartete Antwort von GitHub ({type(result).__name__}).")
+    if not results:
+        print("Keine Projekte eingetragen. 'fabrik init' trägt Projekte ein.")
+    return 1 if any(isinstance(result, Exception) for result in results.values()) else 0
+
+
 # --- Status and commands ------------------------------------------------------------
 
 def _lines(path):
@@ -447,6 +493,7 @@ def add_commands(parser):
     p.add_argument("--repo", required=True, metavar="KONTO/NAME")
     p.add_argument("--kennung", help="Kennung für das Projekt im aktuellen Ordner")
     commands.add_parser("senden", help="Puffer ins Daten-Repo schieben")
+    commands.add_parser("sammeln", help="Abzüge aus GitHub für alle eingetragenen Projekte")
     commands.add_parser("status", help="Ziel, Puffer, letzter Versand und Projekte")
 
 
@@ -455,6 +502,8 @@ def execute(args):
         return set_up(args.repo, args.kennung)
     if args.daten_cmd == "status":
         return status()
+    if args.daten_cmd == "sammeln":
+        return print_collected(collect())
     result = send()
     if result is None:
         print("Der Puffer ist leer.")

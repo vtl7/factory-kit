@@ -40,7 +40,7 @@ Im Projektordner:
 | `.claude/skills/{auftrag,bauen,pruefen,abnahme}/` | Ablauf vom Auftragsblatt bis zur Abnahme |
 | `.claude/fabrik/build.py` | Partnerbau starten und abholen. `build.py budget` zeigt Kontingente und Bremsentscheidungen. |
 | `.claude/fabrik/usage.py` | `snapshot` protokolliert lesbare Kontingente. `fabrik setup` zeigt den Crontab-Eintrag für alle 30 Minuten. |
-| `.claude/fabrik/daten.py` | Sendet gepufferte Ereignisse in das eigene private Daten-Repo, falls eingerichtet |
+| `.claude/fabrik/daten.py` | Sendet gepufferte Ereignisse in das eigene private Daten-Repo und sammelt Abzüge aus GitHub, falls eingerichtet |
 | `.claude/fabrik/gate.py` | Prüfbefehl, geschützte Pfade, Rot-Grün-Probe |
 | `.claude/fabrik/risk.py` | Risikostufe T0 bis T3 nach Pfaden, Label an PR und Issue |
 | `.claude/fabrik/stage_hook.py` | PreToolUse-Hook: Merge, Push auf den Hauptzweig, Ship nach Stufe |
@@ -65,6 +65,8 @@ Wer die Ereignisse aller eigenen Projekte zusammenführen will, richtet einmal e
 ```
 
 Danach trägt `fabrik init` jedes Projekt dort ein, und Bau und Prüfung senden am Ende von selbst. Ist das Repo nicht privat, geht nichts hinaus. `fabrik daten status` zeigt Ziel, Puffer und Projekte, `fabrik daten senden` sendet sofort.
+
+`fabrik daten sammeln` ergänzt, was bei GitHub schon steht: Zeitpunkte, Größe, Stufe, Prüfurteile, Reverts und Eingriffe aller eingetragenen Projekte, ohne Titel und Texte. Der Befehl läuft nur auf Aufruf.
 
 ## Versionen
 

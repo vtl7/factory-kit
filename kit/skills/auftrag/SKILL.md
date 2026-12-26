@@ -51,3 +51,4 @@ Du bist der Leitstand. Du klärst, schreibst das Auftragsblatt und legst Issues 
 16. Startet die Arbeit gleich, setze `In Arbeit` und starte je Teil eine Bau-Sitzung mit eigenem Worktree, die Teile strikt nacheinander.
 17. Gib der Bau-Sitzung nur Repo, Issue-Nummer und den Hinweis auf den Skill `bauen` mit. Das Blatt steht im Issue.
 18. Kommt ein Bericht zurück, prüfe ihn gegen das Issue und starte den nächsten Teil.
+19. Musste der Product Owner technisch retten, halte jede Rettung sofort am Issue fest: `gh issue comment N --body "Eingriff: <was nötig war>"`. Die Datensammlung zählt diese Kommentare.
