@@ -9,6 +9,12 @@ Die Abnahme prüft gegen den Belegvertrag im Issue, nicht gegen neue Wünsche.
 
 Von Anfang an gilt: In Issues, Kommentare und Meldungen kommen nur Exitcodes und bereinigte Zusammenfassungen, nie Rohausgaben, auch wenn der Belegvertrag eine Ausgabe nennt. Bildschirmfotos nur, wenn du sie darauf geprüft hast. Beides kann Zugangsdaten, signierte Adressen oder lokale Pfade enthalten.
 
+## GitHub
+
+- Sprich GitHub nur über `gh api` an. Die Kurzbefehle von `gh` für Issues, PRs, Repos und Labels brauchen GraphQL und scheitern in Cloud-Sitzungen. Issue lesen: `gh api 'repos/{owner}/{repo}/issues/N' --jq '.title, .body'`.
+- Kommentar: `gh api 'repos/{owner}/{repo}/issues/N/comments' -F body=@<Datei>`. Issue anlegen: `gh api 'repos/{owner}/{repo}/issues' -f title="<Titel>" -F body=@<Datei> -f 'labels[]=Vorfall'`.
+- Label setzen: `gh api 'repos/{owner}/{repo}/issues/N/labels' -f 'labels[]=Wartet auf dich'`. Label entfernen: `gh api -X DELETE 'repos/{owner}/{repo}/issues/N/labels/In%20Arbeit'`. Nimm nur Labels, die es gibt, GitHub legt unbekannte sonst an.
+
 ## Ausliefern
 
 1. Hauptzweig holen: `git checkout <main_branch> && git pull`.
@@ -44,7 +50,7 @@ Dieser Abschnitt gilt auch, wenn ein Vorfall erst später auffällt.
 
 21. Schreibe den Abnahme-Kommentar ins Issue:
     je Kriterium „erfüllt“, „nicht belegt“ oder „wartet auf Product Owner“, mit Beleg.
-22. Sind alle Kriterien erfüllt oder nur Belege offen: Issue schließen mit `gh issue close N --comment "Abgenommen."`.
+22. Sind alle Kriterien erfüllt oder nur Belege offen: Issue schließen mit `gh api -X PATCH 'repos/{owner}/{repo}/issues/N' -f state=closed -f state_reason=completed`.
 23. Wartet ein Kriterium auf den Product Owner: Issue offen lassen, Label `Wartet auf dich`.
 24. Entferne `In Arbeit`, wenn das Issue geschlossen ist.
 25. Melde dem Leitstand in drei Sätzen: was geliefert ist, welche Belege, was offen bleibt.

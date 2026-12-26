@@ -14,10 +14,12 @@ Solange die Hauptnummer 0 ist, kann jede Nebenversion (0.x) Inkompatibles mitbri
 - Der Skill `auftrag` hält jede technische Rettung durch den Product Owner als Kommentar `Eingriff:` am Issue fest.
 - Datensammlung, Scheibe 3, Schritt 2: In einer Cloud-Sitzung hängt das Kit die gepufferten Ereignisse nach jedem Bau- und Prüfschritt als Kommentar ans Issue, ohne Issue an den PR. Das gilt nur in privaten Repos und nur mit `cloud_kommentare: an` in `.fabrik/fabrik.yml`. Ab Werk ist es aus, der Puffer der Cloud-Sitzung wird dann verworfen.
 - Datensammlung, Scheibe 3, Schritt 3: `fabrik daten sammeln` überträgt diese Kommentare ins Daten-Repo und löscht sie nach erfolgreichem Push.
+- `.claude/fabrik/ci.py wait --pr N` wartet auf die CI eines PR und meldet grün, rot, fehlend oder Zeitablauf über den Exitcode. Es ersetzt `gh pr checks --watch`.
 
 ### Geändert
 
-- Bau, Prüfung, Risikostufe, Stufen-Hook und Merge-Prüfung lesen Issues und PRs jetzt über REST (`gh api`) statt über `gh issue` und `gh pr`. In Cloud-Sitzungen ist GraphQL gesperrt, das diese Befehle brauchen. Auch Kommentare, Labels, Issues und PRs schreiben die Skripte jetzt über REST. Die Skills nennen noch die alten Befehle, in der Cloud läuft ein Auftrag deshalb noch nicht ganz durch (#34, Scheiben 1 und 2 von 3).
+- Der Bau öffnet den PR überall gleich als normalen PR statt als Entwurf, denn ein Entwurf lässt sich über REST nicht auf bereit setzen. Den Merge sperrt weiter der Stufen-Hook bis zum `APPROVE`. Projekte, deren CI Entwürfe auslässt, prüfen dadurch jede Scheibe.
+- Bau, Prüfung, Risikostufe, Stufen-Hook und Merge-Prüfung lesen Issues und PRs jetzt über REST (`gh api`) statt über `gh issue` und `gh pr`. In Cloud-Sitzungen ist GraphQL gesperrt, das diese Befehle brauchen. Auch Kommentare, Labels, Issues und PRs schreiben die Skripte jetzt über REST. Die Skills nennen nur noch Befehle über `gh api` (#34).
 - Nennt ein Merge keine PR-Nummer, muss es zum Branch genau einen offenen PR im selben Repo geben. Sonst sperrt der Stufen-Hook und verlangt die Nummer. Das betrifft auch PRs aus Forks.
 - Der Stufen-Hook beurteilt `gh api -X PUT 'repos/{owner}/{repo}/pulls/<PR>/merge'` wie `gh pr merge`. Bisher sperrte er den Aufruf mit Platzhaltern immer. Lässt sich die Adresse nicht lesen, etwa wegen einer Shell-Variablen, sperrt er.
 - Der Stufen-Hook sperrt Auto-Merge über die Cloud-Route `…/pulls/<PR>/ccr/auto_merge` immer.

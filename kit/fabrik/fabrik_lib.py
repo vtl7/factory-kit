@@ -644,7 +644,12 @@ def _open_pull(branch, repo, cwd):
 
 def gate_checks(sha, repo=None, cwd=None):
     """Check runs and commit statuses named like the gate, the newest last."""
-    runs = rest_list(f"/commits/{sha}/check-runs?check_name={GATE_CHECK_NAME}", repo, "check_runs", cwd=cwd)
+    return commit_checks(sha, repo, f"?check_name={GATE_CHECK_NAME}", cwd=cwd)
+
+
+def commit_checks(sha, repo=None, query="", cwd=None):
+    """Check runs and commit statuses of a commit, the newest last."""
+    runs = rest_list(f"/commits/{sha}/check-runs{query}", repo, "check_runs", cwd=cwd)
     # Ein Lauf ohne Startzeit wartet noch und ist damit der neueste.
     runs.sort(key=lambda entry: (entry.get("started_at") or "9", entry.get("id") or 0))
     return runs + rest_list(f"/commits/{sha}/status", repo, "statuses", cwd=cwd)

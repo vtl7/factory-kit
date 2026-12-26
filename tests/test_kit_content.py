@@ -6,6 +6,7 @@ import subprocess
 import unittest
 
 from helpers import ROOT, lib
+import stage_hook
 
 KIT = ROOT / "kit"
 SKILLS = ("auftrag", "bauen", "pruefen", "abnahme")
@@ -68,13 +69,33 @@ class SkillTest(unittest.TestCase):
 
     def test_interventions_are_recorded_at_the_issue(self):
         text = (KIT / "skills/auftrag/SKILL.md").read_text(encoding="utf-8")
-        self.assertIn('gh issue comment N --body "Eingriff:', text)
+        self.assertIn("/issues/N/comments' -f body='Eingriff:", text)
+
+    def test_skills_use_no_command_that_needs_graphql(self):
+        for name in SKILLS:
+            text = (KIT / "skills" / name / "SKILL.md").read_text(encoding="utf-8")
+            with self.subTest(name=name):
+                self.assertNotRegex(text, r"\bgh (?:issue|pr|repo|label|project)\b|\bapi graphql\b")
+                self.assertIn("nur über `gh api`", text)
+                # Ohne Anführungszeichen löst die Shell {owner} und [] selbst auf.
+                self.assertNotRegex(text, r"[^'/]repos/\{owner\}/\{repo\}/")
+
+    def test_merge_command_of_the_skill_is_seen_by_the_hook(self):
+        text = (KIT / "skills/bauen/SKILL.md").read_text(encoding="utf-8")
+        command = re.search(r"^25\. Merge mit `([^`]+)`", text, re.M)[1].replace("<PR>", "7").replace("<Commit>", "a" * 40)
+        self.assertEqual(stage_hook.find_targets(command), [("merge", {"ref": "7", "repo": "{owner}/{repo}"})])
+        self.assertIn("sha=" + "a" * 40, command)
+        self.assertIn("Die Ablehnung ist endgültig", text)
+
+    def test_ci_is_awaited_with_the_script(self):
+        text = (KIT / "skills/bauen/SKILL.md").read_text(encoding="utf-8")
+        self.assertLess(text.index("ci.py wait --pr <PR>"), text.index("25. Merge mit"))
 
     def test_skills_never_close_issues_on_merge(self):
         bauen = (KIT / "skills" / "bauen" / "SKILL.md").read_text(encoding="utf-8")
         self.assertIn("`Refs #N`, nie `Closes`", bauen)
         abnahme = (KIT / "skills" / "abnahme" / "SKILL.md").read_text(encoding="utf-8")
-        self.assertIn("gh issue close", abnahme)
+        self.assertIn("/issues/N' -f state=closed", abnahme)
 
     def test_review_without_partner_keeps_t2_t3_with_partner(self):
         text = (KIT / "skills" / "pruefen" / "SKILL.md").read_text(encoding="utf-8")
@@ -196,16 +217,16 @@ class GeneralprobeBlockerTest(unittest.TestCase):
             self.assertIn("derselben Runde", self.read(name), name)
             self.assertIn("zehn Minuten", self.read(name), name)
 
-    def test_draft_pr_comes_with_the_first_slice(self):
+    def test_pr_comes_with_the_first_slice_and_is_no_draft(self):
         bauen = self.read("bauen")
         # Der PR muss stehen, bevor die erste Prüfung läuft: review.py braucht --pr.
-        self.assertLess(bauen.index("gh pr create --draft"),
+        self.assertLess(bauen.index("/pulls' -f title="),
                         bauen.index("Dann prüfen mit dem Skill `pruefen`"))
         self.assertEqual(bauen.count("Skill `pruefen`"), 1)
-        self.assertIn("gh pr ready", bauen)
+        self.assertNotIn("draft", bauen)
 
-    def test_issue_is_read_with_json(self):
-        self.assertIn("gh issue view N --json title,body,comments", self.read("bauen"))
+    def test_issue_is_read_with_all_comments(self):
+        self.assertIn("gh api --paginate 'repos/{owner}/{repo}/issues/N/comments?per_page=100'", self.read("bauen"))
 
 
 class ForeignToolsTest(unittest.TestCase):

@@ -7,14 +7,19 @@ description: Baut einen bestätigten Auftrag aus einem GitHub-Issue in vertikale
 
 Skripte liegen unter `.claude/fabrik/`. Befehle des Projekts stehen in `.fabrik/fabrik.yml`.
 
+## GitHub
+
+- Sprich GitHub nur über `gh api` an. Die Kurzbefehle von `gh` für Issues, PRs, Repos und Labels brauchen GraphQL und scheitern in Cloud-Sitzungen. Schreibe längere Texte in eine Datei und übergib sie mit `-F body=@<Datei>`.
+- Label setzen: `gh api 'repos/{owner}/{repo}/issues/N/labels' -f 'labels[]=In Arbeit'`. Label entfernen: `gh api -X DELETE 'repos/{owner}/{repo}/issues/N/labels/In%20Arbeit'`. Nimm nur Labels, die es gibt, GitHub legt unbekannte sonst an.
+
 ## Lange Läufe
 
-1. Gate, `review.py` und `gh pr checks --watch` dauern mehrere Minuten. Ruf sie im Vordergrund mit einer Zeitgrenze von zehn Minuten auf und warte auf das Ergebnis.
+1. Gate, `review.py` und `ci.py wait` dauern mehrere Minuten. Ruf sie im Vordergrund mit einer Zeitgrenze von zehn Minuten auf und warte auf das Ergebnis.
 2. Beende deine Runde nie mit „ich warte auf …“. Läuft etwas im Hintergrund, warte in derselben Runde darauf. Nachts stößt dich niemand wieder an.
 
 ## Start
 
-3. Lies das Issue: `gh issue view N --json title,body,comments`. Das Auftragsblatt ist der Auftrag.
+3. Lies das Issue: `gh api 'repos/{owner}/{repo}/issues/N' --jq '.title, .body'` und alle Kommentare mit `gh api --paginate 'repos/{owner}/{repo}/issues/N/comments?per_page=100' --jq '.[] | .user.login, .body'`. Das Auftragsblatt ist der Auftrag.
 - Rufe vor einem neuen Auftrag `python3 .claude/fabrik/build.py budget` auf. Prüfe Claudes Wochenverbrauch vor jedem neuen Auftrag und vor jedem Claude-Einsatz in diesem Skill, auch nachts. Starte nur unter 70 %. Ab 25 % darf der Verbrauch dem verstrichenen Wochenanteil höchstens 10 Prozentpunkte voraus sein. Bei Claude-Bremse schreibe die Übergabe und halte an. Bei Exitcode 14 schreibe die Übergabe mit Reset-Zeit, setze `Stapel` und halte an, außer das Issue trägt `Dringend`.
 4. Gibt es einen Kommentar „Übergabe“, mach genau dort weiter. Nichts doppelt bauen.
 5. Fehlt ein Teil des Blatts oder ein Beleg ist unerreichbar, halte an und melde das dem Leitstand. Nicht raten.
@@ -37,7 +42,7 @@ Skripte liegen unter `.claude/fabrik/`. Befehle des Projekts stehen in `.fabrik/
 ## Nach jeder grünen Scheibe
 
 16. Pushen.
-17. Nur nach der ersten Scheibe: den PR als Entwurf öffnen, `gh pr create --draft`. Die Prüfung braucht ihn; weitere Scheiben landen im selben PR.
+17. Nur nach der ersten Scheibe: den PR öffnen, `gh api 'repos/{owner}/{repo}/pulls' -f title="<Titel>" -f head=<Branch> -f base=<main_branch> -F body=@<Datei>`. Die Prüfung braucht ihn; weitere Scheiben landen im selben PR. Kein Entwurf: Er ließe sich über REST nicht auf bereit setzen. Den Merge sperrt der Stufen-Hook bis zum `APPROVE`.
 18. Im Text: `Refs #N`, nie `Closes` oder `Fixes`. Das Issue schließt erst die Abnahme.
 19. Schreibe in den PR-Text die Zeile `Verhaltensänderung: ja` oder `Verhaltensänderung: nein`, wie im Blatt.
 20. Dann prüfen mit dem Skill `pruefen`. Gib die Scheibe K/N an und nenne bei einer Zwischenprüfung die noch geplante Arbeit. Stufe ansehen mit `python3 .claude/fabrik/risk.py`. Die CI setzt das Label selbst.
@@ -46,14 +51,14 @@ Skripte liegen unter `.claude/fabrik/`. Befehle des Projekts stehen in `.fabrik/
 
 21. `CHANGES`: Funde in derselben Scheibe beheben, dann Gate und `pruefen` wiederholen.
 22. `ESCALATE` oder `Festgefahren`: anhalten, Übergabe schreiben, dem Leitstand die eine Frage melden.
-23. Nach der letzten Scheibe mit `APPROVE`: `gh pr ready`, dann auf die CI warten mit `gh pr checks --watch`.
-24. CI ohne neuen Commit neu starten: `gh run rerun <id>`. Nie einen leeren Commit, er entwertet das Prüfurteil.
-25. Merge mit `gh pr merge <PR> --squash --delete-branch`. Der Stufen-Hook entscheidet: T0 und T1 laufen durch, T2 und T3 fragen.
-26. Lehnt der Hook ab oder fragt nachts ohne Antwort: nicht umgehen, kein Skript, kein API-Umweg. Übergabe schreiben, Label `Wartet auf dich`, weiter mit dem nächsten Issue.
+23. Nach der letzten Scheibe mit `APPROVE`: auf die CI warten mit `python3 .claude/fabrik/ci.py wait --pr <PR>`. Exitcode 0 ist grün, 1 rot. Bei 9 rufe es in derselben Runde erneut auf. Bei 3 ist das Gate nicht angelaufen: Ursache aus der Meldung beheben. Bei 2 ist der Stand nicht lesbar: Meldung prüfen, einmal wiederholen, sonst Übergabe.
+24. CI ohne neuen Commit neu starten: `gh api -X POST 'repos/{owner}/{repo}/actions/runs/<Lauf>/rerun'`, die Nummer des Laufs nennt `ci.py`. Nie einen leeren Commit, er entwertet das Prüfurteil.
+25. Merge mit `gh api -X PUT 'repos/{owner}/{repo}/pulls/<PR>/merge' -f merge_method=squash -f sha=<Commit>`, mit dem vollen Commit aus der Ausgabe von `ci.py`. Der Stufen-Hook entscheidet: T0 und T1 laufen durch, T2 und T3 fragen. Danach den Branch löschen: `gh api -X DELETE 'repos/{owner}/{repo}/git/refs/heads/<Branch>'`. Lehnt GitHub das in der Cloud ab, bleibt er stehen.
+26. Lehnt der Hook ab oder fragt nachts ohne Antwort: nicht umgehen. Die Ablehnung ist endgültig, auch für einen anderen Befehl, ein Skript oder Auto-Merge. Übergabe schreiben, Label `Wartet auf dich`, weiter mit dem nächsten Issue.
 27. Nach dem Merge weiter mit dem Skill `abnahme`.
 
 ## Übergabe bei jedem Halt
 
 28. Hältst du an, egal warum, schreibe ins Issue:
-    `gh issue comment N --body "Übergabe: Commit <sha>, PR #<nr>, letzter Beleg <was>, nächster Schritt <genau einer>"`.
+    `gh api 'repos/{owner}/{repo}/issues/N/comments' -f body='Übergabe: Commit <sha>, PR #<nr>, letzter Beleg <was>, nächster Schritt <genau einer>'`.
 29. Melde dem Leitstand kurz Stand und nächsten Schritt.
