@@ -40,6 +40,16 @@ def log_path():
 
 
 @contextmanager
+def locked_log():
+    """Hold the lock of usage.jsonl. Every write to the event buffer happens under it."""
+    path = log_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
+@contextmanager
 def review_slot():
     """One partner review at a time on this machine; the others wait."""
     path = log_path().parent / "review.lock"
@@ -184,7 +194,9 @@ def main(argv=None):
             if not events.enabled(root):
                 print("Datensammlung ist abgeschaltet (daten: aus). Nichts übernommen.")
                 return 0
-            added, known, broken = events.adopt(log_path(), repository_name(root))
+            import daten  # nicht oben: daten importiert dieses Modul
+            repo = repository_name(root)
+            added, known, broken = events.adopt(log_path(), repo, daten.sent_keys(repo))
             print(f"Übernommen: {added}, schon vorhanden: {known}, kaputte Zeilen übersprungen: {broken}.")
             return 0
         partner = lib.load_partner(include_disabled=True) or {}

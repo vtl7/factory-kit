@@ -1,6 +1,6 @@
 # Datensammlung und Dashboard – Konzept
 
-Stand 25. Dezember 2026. Das Konzept ist abgeschlossen, gebaut ist davon Scheibe 1. Jede [Scheibe](#scheiben) braucht vor dem Bau ein Auftragsblatt. Bei Widerspruch gilt [`KONZEPT.md`](../KONZEPT.md).
+Stand 25. Dezember 2026. Das Konzept ist abgeschlossen, gebaut sind davon die Scheiben 1 und 2. Jede [Scheibe](#scheiben) braucht vor dem Bau ein Auftragsblatt. Bei Widerspruch gilt [`KONZEPT.md`](../KONZEPT.md).
 
 ## Ziel
 
@@ -109,7 +109,7 @@ Pflicht sind `schema`, `zeit` und `ereignis`. `projekt` fehlt im Puffer und wird
 | `bremse`, `schnappschuss` | `warten`, `claude` (Claude übernimmt), `gebremst`, `frei`, `unbekannt` |
 | `urteil` | `APPROVE`, `CHANGES`, `ESCALATE` |
 
-**Übernahme aus `usage.jsonl`.** Das lokale Protokoll enthält mehr, als gesendet werden darf. Beim Übertragen gilt: Aus dem Repo-Namen wird die Kennung aus `projekte.yml`. Ein Auftrag zählt nur über seine Issue-Nummer, frei vergebene Auftragsnamen (`--auftrag`) werden nicht übertragen. Begründungen und Ausgänge im Freitext werden auf Werte aus der festen Liste abgebildet oder weggelassen. Die lokale Datei bleibt, wie sie ist, denn die Obergrenzen je Auftrag rechnen mit ihr. Ältere Einträge holt `python3 .claude/fabrik/usage.py uebernehmen` in den Puffer, nur für das aktuelle Projekt. Doppel erkennt es an Zeitpunkt und Ereignisart, solange die Ereignisse im Puffer liegen. Leert Scheibe 2 den Puffer nach dem Senden, muss sie sich den übernommenen Stand merken.
+**Übernahme aus `usage.jsonl`.** Das lokale Protokoll enthält mehr, als gesendet werden darf. Beim Übertragen gilt: Aus dem Repo-Namen wird die Kennung aus `projekte.yml`. Ein Auftrag zählt nur über seine Issue-Nummer, frei vergebene Auftragsnamen (`--auftrag`) werden nicht übertragen. Begründungen und Ausgänge im Freitext werden auf Werte aus der festen Liste abgebildet oder weggelassen. Die lokale Datei bleibt, wie sie ist, denn die Obergrenzen je Auftrag rechnen mit ihr. Ältere Einträge holt `python3 .claude/fabrik/usage.py uebernehmen` in den Puffer, nur für das aktuelle Projekt. Doppel erkennt es an Zeitpunkt und Ereignisart, auch wenn die Ereignisse schon gesendet sind.
 
 ## Das Werkzeug
 
@@ -117,13 +117,15 @@ Ein neuer Befehl `fabrik daten` im Kit, dazu `.claude/fabrik/daten.py` in jedem 
 
 | Befehl | Aufgabe |
 | --- | --- |
-| `fabrik daten einrichten --repo <konto>/<name>` | Daten-Repo anlegen oder prüfen (muss privat sein), Eintrag in `~/.config/fabrik/daten.yml` |
+| `fabrik daten einrichten --repo <konto>/<name>` | Daten-Repo anlegen oder prüfen (muss privat sein), Eintrag in `~/.config/fabrik/daten.yml`, Projekt im aktuellen Ordner eintragen |
 | `fabrik daten status` | Was gesammelt wird, wohin, Größe des Puffers, letzter Versand, eingetragene Projekte |
 | `fabrik daten senden` | Puffer ins Daten-Repo schieben |
 | `fabrik daten sammeln` | Abzüge aus GitHub für alle eingetragenen Projekte |
 | `fabrik dashboard` | Lagebild und Auswertung über alle Projekte, siehe unten |
 
-`fabrik init` trägt das Projekt in `projekte.yml` ein, sobald ein Daten-Repo eingerichtet ist.
+`fabrik init` trägt das Projekt in `projekte.yml` ein, sobald ein Daten-Repo eingerichtet ist, außer bei `daten: aus` oder `--no-github`. Die Kennung ist der Repo-Name ohne Konto. Ist sie vergeben, bricht der Eintrag ab, und `--kennung` wählt eine andere.
+
+Vor jedem Senden fragt das Kit GitHub, ob das Daten-Repo privat ist. Ohne klares Ja geht nichts hinaus. Der Puffer wird erst nach dem Push geleert, Doppel erkennt das Kit an Zeitpunkt und Ereignisart. Zeilen, die der Prüfer ablehnt, bleiben lokal in `abgelehnt.jsonl` neben dem Puffer. `<quelle>` ist eine zufällige Kennung je Rechner, und Commits im Daten-Repo tragen feste, erfundene Autorenangaben. Das automatische Senden hat 30 Sekunden Zeit, danach versucht es der nächste Lauf erneut.
 
 Die Einstellungen liegen je Nutzer in `~/.config/fabrik/daten.yml`: Daten-Repo und ob das Dashboard eingeschaltet ist. Nichts davon steht im Kit-Repo oder im Projekt-Repo. So richtet jeder Nutzer das Kit mit eigenem Daten-Repo und eigenen Projekten ein.
 
@@ -149,7 +151,7 @@ Quelle sind die Issues und PRs bei GitHub, gelesen mit `gh`, und der jüngste Ko
 ## Scheiben
 
 1. **Ereignisformat und Puffer:** Prüfer für das Format, `usage.py` schreibt in den Puffer, das bestehende `usage.jsonl` wird übernommen. Gebaut.
-2. **Daten-Repo:** `einrichten`, `senden`, Eintrag durch `fabrik init`, Sperre bei öffentlichem Repo.
+2. **Daten-Repo:** `einrichten`, `senden`, `status`, Eintrag durch `fabrik init`, Sperre bei öffentlichem Repo. Gebaut.
 3. **GitHub-Abzüge:** `sammeln` für Urteile, Issues, PRs, Reverts, Eingriffe und die Puffer-Kommentare aus Cloud-Sitzungen.
 4. **Dashboard:** Lagebild über alle Projekte, dann Auswertung mit den Kennzahlen für die Entscheidungen 1 und 2 und der Reibungsliste.
 5. **Sitzungszählwerte:** Zählwerte aus den Verläufen von Claude und Partner, verknüpft mit PR und Issue.
@@ -160,6 +162,7 @@ Später: Modell als Richter für auffällige Aufträge, ein fester Satz von Wied
 
 - Endet eine Cloud-Sitzung, ohne ihren Puffer als Kommentar abzulegen, gehen dessen Ereignisse verloren. Bei öffentlichen Projekt-Repos zählen aus der Cloud nur die Daten bei GitHub.
 - Die Kommentare mit dem Puffer stehen am Issue, bis `sammeln` sie überträgt. Sie enthalten nur Zählwerte und Kennungen, sind für alle mit Lesezugriff auf das private Projekt-Repo aber sichtbar.
+- `daten: aus` stoppt neue Ereignisse. Was vorher im Puffer eines eingetragenen Projekts lag, kann ein anderes Projekt auf demselben Rechner noch mitsenden.
 - Sitzungsverläufe gibt es nur, solange die jeweilige CLI sie aufhebt.
 - Eine Änderung an den Sammelskripten erreicht ein Projekt erst mit dem nächsten `fabrik init`.
 - Vergleiche zwischen Prüfern taugen nur bei vergleichbaren Aufträgen. Der Bericht zeigt deshalb immer Größe und Stufe mit.

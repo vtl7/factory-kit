@@ -40,6 +40,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import codex_guard  # noqa: E402
+import daten  # noqa: E402
 import fabrik_lib as lib  # noqa: E402
 import risk  # noqa: E402
 import usage  # noqa: E402
@@ -1005,10 +1006,10 @@ def main(argv=None):
     try:
         root = lib.repo_root()
         if args.cmd == "design":
-            with usage.review_slot():
+            with daten.sending(root), usage.review_slot():
                 return cmd_design(root, args.issue, args.auftrag)
         if args.cmd == "frei":
-            with usage.review_slot():
+            with daten.sending(root), usage.review_slot():
                 return cmd_free(root, args.auftrag, "tief" if args.tief else "standard")
         if args.cmd == "reset":
             # A running review must finish first: its round and points belong before the reset.
@@ -1016,7 +1017,7 @@ def main(argv=None):
                 return cmd_reset(root, args.issue, args.reason)
         if args.cmd == "run":
             # Kontext erst in der Sperre lesen, sonst zählt er die Runde der Prüfung davor nicht.
-            with usage.review_slot():
+            with daten.sending(root), usage.review_slot():
                 return cmd_run(Context(root, args.pr, args.issue), args.slice_spec, args.pending)
         ctx = Context(root, args.pr, args.issue)
         if args.cmd in ("prompt", "record"):
