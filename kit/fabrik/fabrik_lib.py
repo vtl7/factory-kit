@@ -34,6 +34,7 @@ LIMIT_MESSAGE = re.compile(
     r"|\b(?:hit|reached|exceeded) (?:your |the )?(?:usage|rate)[ -]limit\b"
     r"|(?:^|:)\s*usage[ -]limit\s*(?:$|[.!:])", re.I)
 RESET_MARK = "fabrik-reset"
+BUFFER_MARK = "fabrik-puffer"
 LABEL_CLAUDE_ONLY = "Prüfung: Claude allein"
 LABEL_WAITING = "Wartet auf dich"
 LABEL_STUCK = "Festgefahren"
@@ -57,6 +58,7 @@ DEFAULTS = {
     "repos": [],
     "commit_trailers": [],
     "daten": "an",
+    "cloud_kommentare": "aus",
 }
 
 

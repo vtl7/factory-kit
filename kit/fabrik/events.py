@@ -165,13 +165,13 @@ def enabled(root):
     return switched_on(lib.load_config(root))
 
 
-def switched_on(config):
-    value = config["daten"]
+def switched_on(config, key="daten"):
+    value = config[key]
     if value in ("an", True):
         return True
     if value in ("aus", False):
         return False
-    raise lib.FabrikError(f"{lib.CONFIG_PATH}: 'daten' muss 'an' oder 'aus' sein.")
+    raise lib.FabrikError(f"{lib.CONFIG_PATH}: '{key}' muss 'an' oder 'aus' sein.")
 
 
 def kit_version():

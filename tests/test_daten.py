@@ -631,6 +631,137 @@ class QuietSendTest(DataCase):
         self.assertEqual(len(self.remote.events()), 1)
 
 
+class CloudTest(DataCase):
+    """A cloud session: no data repo set up, only the REST API of its own repo."""
+
+    def setUp(self):
+        super().setUp()
+        patcher = mock.patch.dict(os.environ, CLAUDE_CODE_REMOTE="true")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.allow("an")
+        self.posted, self.refused = [], set()
+        self.fake.on(["api", "repos/own/probe"], {"visibility": "private"})
+        patcher = mock.patch.object(lib, "_run_impl", self.run_command)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def allow(self, value):
+        self.write(lib.CONFIG_PATH, f"daten: an\ncloud_kommentare: {value}\n")
+
+    def run_command(self, args, cwd=None, input_text=None, timeout=None):
+        if args[:4] == ["gh", "api", "--method", "POST"]:
+            number = int(args[4].split("/")[-2])
+            self.assertEqual(args[4], f"repos/own/probe/issues/{number}/comments")
+            if number in self.refused:
+                return 1, "", "HTTP 403"
+            self.posted.append((number, json.loads(input_text)["body"]))
+            return 0, "{}", ""
+        return self.fake(args, cwd=cwd, input_text=input_text, timeout=timeout)
+
+    def quietly(self):
+        err = io.StringIO()
+        with redirect_stderr(err):
+            daten.send_quietly(self.repo)
+        return err.getvalue()
+
+    def comments(self):
+        """(number, payload) of every comment. Each must be readable by its marker."""
+        found = []
+        for number, body in self.posted:
+            [payload] = lib._markers([body], lib.BUFFER_MARK)
+            for event in payload["ereignisse"]:
+                events.check(event)
+            found.append((number, payload))
+        return found
+
+    def test_events_go_to_the_issue_or_the_pull_request(self):
+        self.log(2, issue=3, pr=7)
+        self.log(pr=8)
+        self.assertEqual(self.quietly(), "")
+        found = self.comments()
+        self.assertEqual([(number, len(payload["ereignisse"])) for number, payload in found], [(3, 2), (8, 1)])
+        self.assertRegex(found[0][1]["quelle"], daten.SOURCE)
+        self.assertEqual(found[0][1]["quelle"], found[1][1]["quelle"])
+        self.assertEqual(self.buffer(), [])
+        self.assertEqual(self.quietly(), "")
+        self.assertEqual(len(self.posted), 2)
+        # GraphQL ist in der Cloud gesperrt: nur 'gh api', und nie 'graphql'.
+        self.assertTrue(all(call[0] == "api" and call[1] != "graphql" for call in self.fake.calls))
+
+    def test_events_without_issue_and_pr_are_dropped_and_counted(self):
+        self.log(2)
+        self.assertIn("2 Ereignisse ohne Issue und PR verworfen", self.quietly())
+        self.assertEqual((self.posted, self.buffer()), ([], []))
+
+    def test_nothing_is_written_without_permission(self):
+        for value in ("aus", ""):
+            with self.subTest(value=value):
+                self.allow(value)
+                self.log(issue=3)
+                self.fake.calls.clear()
+                self.assertEqual(self.quietly(), "")
+                self.assertEqual((self.posted, self.buffer(), self.fake.calls), ([], [], []))
+        self.allow("vielleicht")
+        self.log(issue=3)
+        self.assertIn("Warnung", self.quietly())
+        self.assertEqual((self.posted, len(self.buffer())), ([], 1))
+
+    def test_only_a_repo_known_to_be_private_gets_a_comment(self):
+        for visibility in ("public", "internal"):
+            with self.subTest(visibility=visibility):
+                self.log(issue=3)
+                self.fake.on(["api", "repos/own/probe"], {"visibility": visibility})
+                self.assertIn("nicht privat", self.quietly())
+                self.assertEqual((self.posted, self.buffer()), ([], []))
+        self.log(issue=3)
+        for answer in ({}, lambda args: (1, "", "offline"), "kaputt"):
+            self.fake.on(["api", "repos/own/probe"], answer)
+            self.assertIn("Warnung", self.quietly())
+            self.assertEqual((self.posted, len(self.buffer())), ([], 1))
+
+    def test_never_outside_the_cloud(self):
+        for value in ("", "false"):
+            with mock.patch.dict(os.environ, CLAUDE_CODE_REMOTE=value):
+                self.log(issue=3)
+                self.assertEqual(self.quietly(), "")
+        self.assertEqual((self.posted, len(self.buffer())), ([], 2))
+
+    def test_rejected_lines_never_leave(self):
+        self.log(issue=3)
+        path = events.buffer_path(self.tmp, "own/probe")
+        with path.open("a") as stream:
+            stream.write(json.dumps({"schema": 1, "issue": 3, "grund": SECRET}) + "\nkaputt\n")
+        self.assertIn("2 Ereignisse vom Formatprüfer abgelehnt", self.quietly())
+        self.assertEqual(len(self.comments()), 1)
+        self.assertNotIn(SECRET, self.posted[0][1])
+        self.assertIn(SECRET, (path.parent / "abgelehnt.jsonl").read_text())
+
+    def test_failed_comment_keeps_only_its_own_events(self):
+        self.log(issue=3)
+        self.log(issue=4)
+        self.refused = {4}
+        self.assertIn("1 Ereignisse nicht angehängt", self.quietly())
+        self.assertEqual([json.loads(line)["issue"] for line in self.buffer()], [4])
+        self.refused = set()
+        self.assertEqual(self.quietly(), "")
+        self.assertEqual([number for number, _ in self.posted], [3, 4])
+
+    def test_many_events_are_split_below_the_limit(self):
+        self.log(12, issue=3)
+        with mock.patch.object(daten, "COMMENT_CHARS", 1500):
+            self.quietly()
+        self.assertGreater(len(self.posted), 1)
+        self.assertTrue(all(len(body) <= 1500 for _, body in self.posted))
+        self.assertEqual(sum(len(payload["ereignisse"]) for _, payload in self.comments()), 12)
+
+    def test_repo_behind_the_proxy_address(self):
+        git(self.repo, "remote", "set-url", "origin", "http://127.0.0.1:1234/git/own/probe")
+        self.log(issue=3)
+        self.assertEqual(self.quietly(), "")
+        self.assertEqual(len(self.posted), 1)
+
+
 class ReviewSendTest(GuardCase):
     def test_review_sends_and_keeps_its_result(self):
         git(self.repo, "remote", "add", "origin", "https://example.com/own/probe.git")
@@ -645,6 +776,22 @@ class ReviewSendTest(GuardCase):
         with redirect_stderr(err), mock.patch("sys.stdin", io.StringIO("Entwurf")):
             self.assertEqual(self.call("design", "--issue", "3")[0], 0)
         self.assertIn("Warnung: Ereignisse nicht gesendet", err.getvalue())
+
+    def test_review_in_the_cloud_keeps_its_result(self):
+        git(self.repo, "remote", "add", "origin", "https://example.com/own/probe.git")
+        self.write(lib.CONFIG_PATH, "cloud_kommentare: an\n")
+        self.fake.on(["api", "repos/own/probe"], {"visibility": "private"})
+        self.fake.on(["api", "--method", "POST"], lambda args: (1, "", "HTTP 403"))
+        path, err = events.buffer_path(self.tmp, "own/probe"), io.StringIO()
+        with mock.patch.dict(os.environ, CLAUDE_CODE_REMOTE="true"):
+            with redirect_stderr(err), mock.patch("sys.stdin", io.StringIO("Entwurf")):
+                self.assertEqual(self.call("design", "--issue", "3")[0], 0)
+            self.assertIn("2 Ereignisse nicht angehängt", err.getvalue())
+            self.assertEqual(len(path.read_text().splitlines()), 2)
+            self.fake.on(["api", "--method", "POST"], {})
+            with mock.patch("sys.stdin", io.StringIO("Entwurf zwei")):
+                self.assertEqual(self.call("design", "--issue", "3")[0], 0)
+        self.assertEqual(path.read_text(), "")
 
     def test_failed_review_sends_too_but_ctrl_c_does_not(self):
         for error, expected in ((lib.FabrikError("x"), 1), (KeyboardInterrupt(), 0)):

@@ -24,6 +24,9 @@ timeout_s: 1800
 # Ereignisse ohne Freitext sammeln: an oder aus. Sie bleiben auf dem Rechner,
 # bis 'fabrik daten einrichten' ein eigenes privates Daten-Repo festlegt.
 daten: an
+# Cloud-Sitzungen erreichen das Daten-Repo nicht. Mit 'an' hängen sie ihre Zählwerte als Kommentar
+# ans Issue, nur in privaten Repos. 'fabrik daten sammeln' soll sie dort abholen.
+cloud_kommentare: aus
 
 # Eigene Pfade für die Risikokategorien des Kits (Kategorien ergänzen, nie streichen).
 # Kategorien: doku, migration, abhaengigkeit, ci_deploy, kit, auth_secrets, zahlung, rechte, daten_loeschen

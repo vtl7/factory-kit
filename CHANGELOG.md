@@ -12,6 +12,7 @@ Solange die Hauptnummer 0 ist, kann jede Nebenversion (0.x) Inkompatibles mitbri
 
 - Datensammlung, Scheibe 3, Schritt 1: `fabrik daten sammeln` legt für jedes eingetragene Projekt einen Abzug aus GitHub im Daten-Repo ab: Issues, PRs, Prüfurteile, Reverts und Eingriffe, ohne Titel, Texte und Kontonamen. Projekte mit `daten: aus` werden übersprungen.
 - Der Skill `auftrag` hält jede technische Rettung durch den Product Owner als Kommentar `Eingriff:` am Issue fest.
+- Datensammlung, Scheibe 3, Schritt 2: In einer Cloud-Sitzung hängt das Kit die gepufferten Ereignisse nach jedem Bau- und Prüfschritt als Kommentar ans Issue, ohne Issue an den PR. Das gilt nur in privaten Repos und nur mit `cloud_kommentare: an` in `.fabrik/fabrik.yml`. Ab Werk ist es aus, der Puffer der Cloud-Sitzung wird dann verworfen.
 
 ## 0.6.1 – 2026-12-26
 

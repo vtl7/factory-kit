@@ -54,7 +54,7 @@ def _record(fields, required):
 VERDICT = {
     "urteil": events._one_of(lib.VERDICTS),
     "pruefer": events._identifier,
-    "runde": lambda value: type(value) is int and value >= 0,
+    "runde": lambda value: type(value) is int and 0 <= value <= events.MAX_NUMBER,
     "scheibe": events._slice,
     "stufe": events._one_of(events.BUILD_STAGES),
     "zeit": events._timestamp,
