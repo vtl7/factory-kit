@@ -17,14 +17,16 @@ Solange die Hauptnummer 0 ist, kann jede Nebenversion (0.x) Inkompatibles mitbri
 
 ### Geändert
 
-- Bau, Prüfung, Risikostufe, Stufen-Hook und Merge-Prüfung lesen Issues und PRs jetzt über REST (`gh api`) statt über `gh issue` und `gh pr`. In Cloud-Sitzungen ist GraphQL gesperrt, das diese Befehle brauchen. Kommentieren, Labels setzen und Issues oder PRs anlegen laufen noch über die alten Befehle. In der Cloud gehen Bau und Prüfung deshalb noch nicht vollständig (#34, Scheibe 1 von 3).
+- Bau, Prüfung, Risikostufe, Stufen-Hook und Merge-Prüfung lesen Issues und PRs jetzt über REST (`gh api`) statt über `gh issue` und `gh pr`. In Cloud-Sitzungen ist GraphQL gesperrt, das diese Befehle brauchen. Auch Kommentare, Labels, Issues und PRs schreiben die Skripte jetzt über REST. Die Skills nennen noch die alten Befehle, in der Cloud läuft ein Auftrag deshalb noch nicht ganz durch (#34, Scheiben 1 und 2 von 3).
 - Nennt ein Merge keine PR-Nummer, muss es zum Branch genau einen offenen PR im selben Repo geben. Sonst sperrt der Stufen-Hook und verlangt die Nummer. Das betrifft auch PRs aus Forks.
-- Der Stufen-Hook beurteilt `gh api -X PUT 'repos/{owner}/{repo}/pulls/<PR>/merge'` wie `gh pr merge`. Bisher sperrte er den Aufruf mit Platzhaltern immer.
+- Der Stufen-Hook beurteilt `gh api -X PUT 'repos/{owner}/{repo}/pulls/<PR>/merge'` wie `gh pr merge`. Bisher sperrte er den Aufruf mit Platzhaltern immer. Lässt sich die Adresse nicht lesen, etwa wegen einer Shell-Variablen, sperrt er.
+- Der Stufen-Hook sperrt Auto-Merge über die Cloud-Route `…/pulls/<PR>/ccr/auto_merge` immer.
 
 ### Behoben
 
 - Lange Listen werden vollständig gelesen: Dateien, Kommentare, Prüfläufe und Commits eines PR. Fehlt ein Teil, bricht das Skript ab, statt mit dem Rest weiterzurechnen.
 - Gibt es zum selben Commit mehrere Läufe des Gates, zählt der neueste.
+- Der Stufen-Hook erkennt das Ziel-Repo beim Merge in jeder Schreibweise: `--repo=…`, `-R…`, vor `merge`, nach einem Zeilenumbruch mit `\` und über `GH_REPO`. Bisher prüfte er dann den PR mit derselben Nummer im aktuellen Repo oder übersah den Merge.
 
 ## 0.6.1 – 2026-12-26
 

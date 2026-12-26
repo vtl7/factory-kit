@@ -274,10 +274,9 @@ class Context:
             self.label(label)
             return
         issue_labels = self.issue_info.get("labels", [])
-        for kind, number, labels in (("pr", self.pr, self.info["labels"]),
-                                     ("issue", self.issue, issue_labels)):
+        for number, labels in ((self.pr, self.info["labels"]), (self.issue, issue_labels)):
             if label in labels:
-                lib.gh([kind, "edit", str(number), "--remove-label", label], cwd=self.root)
+                lib.change_labels(number, remove=[label], cwd=self.root)
 
     def already_reviewed(self):
         """Verdict for this commit, unless its order sheet, PR text or issue changed since."""
@@ -288,12 +287,9 @@ class Context:
         return verdict
 
     def label(self, *labels):
-        for kind, number in (("pr", self.pr), ("issue", self.issue)):
+        for number in (self.pr, self.issue):
             if number:
-                args = [kind, "edit", str(number)]
-                for label in labels:
-                    args += ["--add-label", label]
-                lib.gh(args, cwd=self.root)
+                lib.change_labels(number, labels, cwd=self.root)
 
 
 def check_preconditions(ctx):
@@ -502,14 +498,14 @@ def record(ctx, answer, reviewer, slice_spec, stage, sheet_hash, pending_digest)
     ctx.update_review_label(reviewer)
     stuck = answer["urteil"] != "APPROVE" and rounds >= lib.MAX_ROUNDS
     check_unchanged(ctx, sheet_hash)  # again: the label calls above take time
-    lib.gh(["pr", "comment", str(ctx.pr), "--body", f"{marker_line}\n{body}"], cwd=ctx.root)
+    lib.add_comment(ctx.pr, f"{marker_line}\n{body}", cwd=ctx.root)
     if ctx.issue:
-        command = ["gh", "issue", "comment", str(ctx.issue), "--body",
-                   f"{marker_line}\nPrüfurteil {answer['urteil']} "
-                   f"zu PR #{ctx.pr} ({reviewer}, Runde {rounds})."]
+        note = f"{marker_line}\nPrüfurteil {answer['urteil']} zu PR #{ctx.pr} ({reviewer}, Runde {rounds})."
         try:
-            lib.gh(command[1:], cwd=ctx.root)
+            lib.add_comment(ctx.issue, note, cwd=ctx.root)
         except lib.FabrikError as exc:
+            command = ["gh", "api", "--method", "POST", f"repos/{{owner}}/{{repo}}/issues/{ctx.issue}/comments",
+                       "-f", f"body={note}"]
             # The PR already carries the verdict, so a second run would stop at exit 5.
             print(f"Das Urteil steht am PR, der Eintrag am Issue fehlt ({exc}). Ohne ihn zählt die "
                   f"Runde nicht. Bitte genau so nachtragen:\n{shlex.join(command)}")
@@ -958,8 +954,11 @@ def cmd_status(ctx):
 def cmd_reset(root, issue, reason):
     body = (f"{lib.format_marker(lib.RESET_MARK, {'grund': reason})}\n"
             f"Runden zurückgesetzt. Neue Voraussetzung: {reason}")
-    lib.gh(["issue", "comment", str(issue), "--body", body], cwd=root)
-    lib.run(["gh", "issue", "edit", str(issue), "--remove-label", lib.LABEL_STUCK], cwd=root)
+    lib.add_comment(issue, body, cwd=root)
+    try:
+        lib.change_labels(issue, remove=[lib.LABEL_STUCK], cwd=root)
+    except lib.FabrikError as exc:
+        print(f"Label {lib.LABEL_STUCK} bitte von Hand entfernen ({exc}).")
     usage.log(root, "zuruecksetzen", "kit", "budget", lib.parse_quota(""), issue=issue,
               extra={"auftrag": f"#{issue}"})
     print(f"Runden für Issue #{issue} zurückgesetzt.")

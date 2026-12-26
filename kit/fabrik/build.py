@@ -119,7 +119,7 @@ def escalation_available(root, issue):
 
 def claim_escalation(root, issue, slice_spec):
     marker = lib.format_marker(lib.DEEP_MARK, {"issue": issue, "slice": slice_spec})
-    lib.gh(["issue", "comment", str(issue), "--body", marker], cwd=root)
+    lib.add_comment(issue, marker, cwd=root)
 
 
 def claude_escalation(root, issue, slice_spec):

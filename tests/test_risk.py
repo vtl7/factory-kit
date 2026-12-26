@@ -128,10 +128,8 @@ class LabelTest(RepoCase):
             with contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(risk.main(["--base", base_sha, "--label", "7"]), 0)
         self.assertEqual(fake.read("/commits/"), [])  # in CI the token cannot read check runs
-        self.assertEqual(fake.called("pr", "edit")[0],
-                         ["pr", "edit", "7", "--add-label", "T3", "--remove-label", "T0"])
-        self.assertEqual(fake.called("issue", "edit")[0],
-                         ["issue", "edit", "3", "--add-label", "T3", "--remove-label", "T1"])
+        self.assertEqual(fake.labelled(7), [("+", "T3"), ("-", "T0")])
+        self.assertEqual(fake.labelled(3), [("+", "T3"), ("-", "T1")])
 
 
 if __name__ == "__main__":

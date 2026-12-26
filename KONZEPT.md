@@ -54,7 +54,7 @@ Das Risiko-Skript stuft nach Pfaden ein. Die Kategorien stehen im Kit, ein Proje
 | T2 | Migration, neue Abhängigkeit, CI und Deploy, Kit-Dateien | eine Rückfrage |
 | T3 | Auth und Secrets, Zahlungen, Rechte, Löschen sensibler Daten | immer eine Rückfrage |
 
-Der Stufen-Hook (PreToolUse auf Bash) zielt auf `gh pr merge`, den Merge über die API, `git push` nach `main` und den Ship-Befehl aus `.fabrik/fabrik.yml`. Ohne Prüfurteil sperrt er auf jeder Stufe, ebenso bei `CHANGES` und `ESCALATE`. Er wirkt nur in Sitzungen, die im Projekt-Repo gestartet sind. Nachts kann niemand bestätigen, eine Rückfrage wird dann abgelehnt und der Lauf macht mit dem nächsten Issue weiter.
+Der Stufen-Hook (PreToolUse auf Bash) zielt auf `gh pr merge`, den Merge über die API, `git push` nach `main` und den Ship-Befehl aus `.fabrik/fabrik.yml`. Auto-Merge über die Cloud-Route sperrt er immer. Ohne Prüfurteil sperrt er auf jeder Stufe, ebenso bei `CHANGES` und `ESCALATE`. Er wirkt nur in Sitzungen, die im Projekt-Repo gestartet sind. Nachts kann niemand bestätigen, eine Rückfrage wird dann abgelehnt und der Lauf macht mit dem nächsten Issue weiter.
 
 ## Ergebnisse der Proben (18. November, privates Wegwerf-Repo)
 
