@@ -39,7 +39,8 @@ class DataTest(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp(prefix="fabrik-selbsttest-"))
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
-        env = {key: value for key, value in os.environ.items() if not key.startswith(("GIT_", "GH_", "GITHUB_"))}
+        env = {key: value for key, value in os.environ.items() if not key.startswith(("GIT_", "GH_", "GITHUB_"))
+               and key != "CLAUDE_CODE_REMOTE"}
         env.update(HOME=str(self.tmp), FABRIK_USAGE_LOG=str(self.tmp / "usage.jsonl"),
                    FABRIK_DATEN_FILE=str(self.tmp / "daten.yml"), GIT_CONFIG_GLOBAL=os.devnull,
                    GIT_CONFIG_NOSYSTEM="1", GIT_ALLOW_PROTOCOL="file")
@@ -114,6 +115,14 @@ class DataTest(unittest.TestCase):
         self.calls.clear()
         self.assertEqual(self.quietly(), "")
         self.assertEqual(self.calls, [])
+        self.assertEqual(self.remote_head(), self.head)
+
+    def test_cloud_session_writes_nothing_without_permission(self):
+        self.log(issue=3)
+        self.calls.clear()
+        with mock.patch.dict(os.environ, CLAUDE_CODE_REMOTE="true"):
+            self.assertEqual(self.quietly(), "")
+        self.assertFalse([call for call in self.calls if call[0] == "gh"])
         self.assertEqual(self.remote_head(), self.head)
 
     def test_free_text_is_never_sent(self):

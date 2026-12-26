@@ -4,7 +4,7 @@
   fabrik init  [--no-github] [--yes]     im Projektordner ausführen
   fabrik setup [--partner codex|keiner]  einmal je Rechner
   fabrik version                         Kit-Version, im Projekt auch die eingebundene
-  fabrik daten einrichten|senden|status  Ereignisse im eigenen privaten Daten-Repo sammeln
+  fabrik daten einrichten|senden|sammeln|status  Ereignisse im eigenen privaten Daten-Repo sammeln
 """
 
 import argparse

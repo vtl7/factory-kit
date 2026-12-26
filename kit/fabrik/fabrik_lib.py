@@ -34,6 +34,7 @@ LIMIT_MESSAGE = re.compile(
     r"|\b(?:hit|reached|exceeded) (?:your |the )?(?:usage|rate)[ -]limit\b"
     r"|(?:^|:)\s*usage[ -]limit\s*(?:$|[.!:])", re.I)
 RESET_MARK = "fabrik-reset"
+BUFFER_MARK = "fabrik-puffer"
 LABEL_CLAUDE_ONLY = "Prüfung: Claude allein"
 LABEL_WAITING = "Wartet auf dich"
 LABEL_STUCK = "Festgefahren"
@@ -57,6 +58,7 @@ DEFAULTS = {
     "repos": [],
     "commit_trailers": [],
     "daten": "an",
+    "cloud_kommentare": "aus",
 }
 
 
@@ -539,8 +541,11 @@ def issue_comments(number, cwd=None):
     return trusted_bodies(data.get("comments"), cwd=cwd)
 
 
-def can_write(comment, cwd=None):
-    """Whether the author of this comment may write to its repo. Unknown authors may not."""
+def can_write(comment, cwd=None, call=None):
+    """Whether the author of this comment may write to its repo. Unknown authors may not.
+
+    call replaces run(), for example with a time limit.
+    """
     login = (comment.get("author") or {}).get("login") or ""
     if login in ("", "github-actions", "github-actions[bot]"):
         return False  # a workflow run is no reviewer, whatever its token may do
@@ -549,8 +554,8 @@ def can_write(comment, cwd=None):
     # The other associations do not tell read from write access, so ask for the permission.
     where = COMMENT_URL.match(comment.get("url") or "")
     host, repo = (["--hostname", where.group(1)], where.group(2)) if where else ([], "{owner}/{repo}")
-    code, out, err = run(["gh", "api", *host, f"repos/{repo}/collaborators/{quote(login, safe='')}/permission"],
-                         cwd=cwd)
+    code, out, err = (call or run)(
+        ["gh", "api", *host, f"repos/{repo}/collaborators/{quote(login, safe='')}/permission"], cwd=cwd)
     if code != 0:
         if "HTTP 404" in err:
             return False  # not a user, for example a GitHub App
@@ -584,7 +589,7 @@ def _markers(bodies, mark):
         if match:
             try:
                 found.append(json.loads(match.group(1)))
-            except ValueError:
+            except (ValueError, RecursionError):  # jeder darf kommentieren, auch tief Verschachteltes
                 continue
     return found
 

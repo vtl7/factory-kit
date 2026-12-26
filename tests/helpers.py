@@ -54,6 +54,7 @@ class RepoCase(unittest.TestCase):
                                   FABRIK_DATEN_FILE=str(self.tmp / "daten.yml"))
         patcher.start()
         self.addCleanup(patcher.stop)
+        os.environ.pop("CLAUDE_CODE_REMOTE", None)  # die Tests laufen auch in Cloud-Sitzungen
         self.repo = self.tmp / "repo"
         self.repo.mkdir()
         git(self.repo, "init", "-q", "-b", "main")

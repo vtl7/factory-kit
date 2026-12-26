@@ -352,7 +352,7 @@ def truncate(text, limit):
 
 def prompt_comments(bodies, limit):
     comments = [truncate(body, 2000) for body in bodies
-                if body and not lib._markers([body], lib.VERDICT_MARK)]
+                if body and not any(lib._markers([body], mark) for mark in (lib.VERDICT_MARK, lib.BUFFER_MARK))]
     separator = "\n\n"
     size = sum(len(comment) + len(separator) for comment in comments) - len(separator)
     if size > limit:
