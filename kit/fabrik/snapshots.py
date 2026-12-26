@@ -31,7 +31,7 @@ REVERT_COMMIT = re.compile(r"^This reverts commit ([0-9a-f]{7,40})\b", re.M)
 # GitHub zeigt eine Änderung manchmal erst kurz nach ihrem Zeitpunkt.
 OVERLAP = timedelta(minutes=5)
 
-COMMENTS = "pageInfo{hasNextPage endCursor} nodes{body createdAt url authorAssociation author{login}}"
+COMMENTS = "pageInfo{hasNextPage endCursor} nodes{id body createdAt url authorAssociation author{login}}"
 COMMITS = "pageInfo{hasNextPage endCursor} nodes{commit{message}}"
 SHARED = "id number body createdAt closedAt updatedAt labels(first:100){nodes{name}} comments(first:50){%s}" % COMMENTS
 KINDS = {
@@ -185,12 +185,26 @@ class Reader:
     def __init__(self, run, repo):
         self.run, self.repo = run, repo
         self.writers = {}
+        self.buffers = []  # (Kommentar-ID, Nummer, Inhalt des Markers) aus Cloud-Sitzungen
 
     def _trusted(self, comment):
         login = (comment.get("author") or {}).get("login")
         if login not in self.writers:
             self.writers[login] = lib.can_write(comment)
         return self.writers[login]
+
+    def _comments(self, node):
+        """All comments. Buffers of cloud sessions are set aside on the way."""
+        comments = _complete(self.run, node, "comments", COMMENTS)
+        for comment in comments:
+            for payload in lib._markers([comment["body"] or ""], lib.BUFFER_MARK):
+                if self._trusted(comment):
+                    if payload.get("schema") != events.SCHEMA:
+                        # Als Fehler des Projekts: So bleibt der Abzug aus, und der Kommentar kommt später dran.
+                        raise lib.FabrikError("Ereignisse aus einer Cloud-Sitzung haben ein anderes Format. "
+                                              "Erst das Kit aktualisieren.")
+                    self.buffers.append((comment["id"], node["number"], payload))
+        return comments
 
     def _shared(self, node):
         labels = [label["name"] for label in node["labels"]["nodes"]]
@@ -202,12 +216,12 @@ class Reader:
         size = SIZE.search(node["body"] or "")
         values.update(
             groesse=size and size[1], labels=[label for label in LABELS if label in labels],
-            eingriffe=[_time(comment["createdAt"]) for comment in _complete(self.run, node, "comments", COMMENTS)
+            eingriffe=[_time(comment["createdAt"]) for comment in self._comments(node)
                        if (comment["body"] or "").lstrip().startswith(INTERVENTION) and self._trusted(comment)])
         return _keep(ISSUE, values)
 
     def _verdicts(self, node):
-        for comment in _complete(self.run, node, "comments", COMMENTS):
+        for comment in self._comments(node):
             for marker in lib.verdicts([comment["body"] or ""]):
                 if self._trusted(comment):
                     values = {"urteil": marker["urteil"], "scheibe": marker.get("slice"),
@@ -255,6 +269,14 @@ class Reader:
                 [self.pull(node) for node in _changed(self.run, self.repo, "pullRequests", since)])
 
 
+def delete_comment(run, identifier):
+    """Delete one comment. A comment that is already gone is fine."""
+    code, _, err = run(["gh", "api", "graphql", "-f", "query=mutation($id:ID!){deleteIssueComment(input:{id:$id})"
+                        "{clientMutationId}}", "-f", f"id={identifier}"])
+    if code != 0 and "Could not resolve to a node" not in err:
+        raise lib.FabrikError("Kommentar ließ sich nicht löschen.")
+
+
 # --- Files in the data repo ---------------------------------------------------------
 
 def _load(path):
@@ -267,7 +289,10 @@ def _load(path):
 
 
 def collect(run, folder, project, repo):
-    """Write what changed since the last snapshot. Returns (issues, prs), or None if switched off."""
+    """Write what changed since the last snapshot. Returns None if switched off.
+
+    Otherwise ((issues, prs), buffers of cloud sessions as in Reader.buffers).
+    """
     if not switched_on(run, repo):
         return None
     now = datetime.now(timezone.utc)
@@ -276,8 +301,8 @@ def collect(run, folder, project, repo):
     path = folder / f"{now:%Y-%m-%d}.json"
     today = _load(path) if path.is_file() else {"issues": [], "prs": []}
     snapshot = {"schema": events.SCHEMA, "projekt": project, "stand": now.isoformat(timespec="seconds")}
-    counts = []
-    for kind, found in zip(("issues", "prs"), Reader(run, repo).read(since)):
+    counts, reader = [], Reader(run, repo)
+    for kind, found in zip(("issues", "prs"), reader.read(since)):
         known = {entry["nummer"]: entry for old in earlier for entry in old[kind]}
         fresh = {entry["nummer"]: entry for entry in found if known.get(entry["nummer"]) != entry}
         merged = {**{entry["nummer"]: entry for entry in today[kind]}, **fresh}
@@ -287,4 +312,4 @@ def collect(run, folder, project, repo):
         check(snapshot)
         folder.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(snapshot, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
-    return tuple(counts)
+    return tuple(counts), reader.buffers

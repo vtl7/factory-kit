@@ -67,7 +67,7 @@ Wer die Ereignisse aller eigenen Projekte zusammenführen will, richtet einmal e
 
 Danach trägt `fabrik init` jedes Projekt dort ein, und Bau und Prüfung senden am Ende von selbst. Ist das Repo nicht privat, geht nichts hinaus. `fabrik daten status` zeigt Ziel, Puffer und Projekte, `fabrik daten senden` sendet sofort.
 
-`fabrik daten sammeln` ergänzt, was bei GitHub schon steht: Zeitpunkte, Größe, Stufe, Prüfurteile, Reverts und Eingriffe aller eingetragenen Projekte, ohne Titel und Texte. Der Befehl läuft nur auf Aufruf.
+`fabrik daten sammeln` ergänzt, was bei GitHub schon steht: Zeitpunkte, Größe, Stufe, Prüfurteile, Reverts und Eingriffe aller eingetragenen Projekte, ohne Titel und Texte. Dabei holt er auch die Zählwerte ab, die Cloud-Sitzungen mit `cloud_kommentare: an` als Kommentar am Issue hinterlassen, und löscht diese Kommentare danach. Der Befehl läuft nur auf Aufruf.
 
 ## Versionen
 

@@ -360,8 +360,8 @@ SECRET = "Geheimer Freitext"
 NO_ACCESS = (1, "", "GraphQL: Could not resolve to a Repository")
 
 
-def note(body, login="owner", association="OWNER", at="2026-01-03T10:00:00Z"):
-    return {"body": body, "createdAt": at, "author": {"login": login}, "authorAssociation": association,
+def note(body, login="owner", association="OWNER", at="2026-01-03T10:00:00Z", identifier="C0"):
+    return {"id": identifier, "body": body, "createdAt": at, "author": {"login": login}, "authorAssociation": association,
             "url": "https://github.com/own/probe/issues/3#issuecomment-1"}
 
 
@@ -381,6 +381,7 @@ class GitHub:
     def __init__(self):
         self.repos = {}
         self.before = None
+        self.deleted, self.delete_fails = [], False
 
     def add(self, repo, issues=(), pulls=(), config="daten: an\n"):
         self.repos[repo] = {"issues": list(issues), "pullRequests": list(pulls), "config": config}
@@ -394,9 +395,23 @@ class GitHub:
     def nested(self, entry):
         return {**entry, **{key: self.page(entry[key], None) for key in ("comments", "commits") if key in entry}}
 
+    def delete(self, identifier):
+        if self.delete_fails:
+            return 1, "", "HTTP 502"
+        for repo in self.repos.values():
+            for entry in repo["issues"] + repo["pullRequests"]:
+                for comment in entry["comments"]:
+                    if comment["id"] == identifier:
+                        entry["comments"].remove(comment)
+                        self.deleted.append(identifier)
+                        return 0, "{}", ""
+        return 1, "", "Could not resolve to a node with the global id"
+
     def __call__(self, args):
         values = dict(arg.split("=", 1) for arg in args[2:] if arg != "-f")
         query, after = values["query"], values.get("after")
+        if "deleteIssueComment" in query:
+            return self.delete(values["id"])
         if "id" in values:
             found = next(entry for repo in self.repos.values() for kind in ("issues", "pullRequests")
                          for entry in repo[kind] if entry["id"] == values["id"])
@@ -590,6 +605,93 @@ class CollectTest(DataCase):
         self.github.repos["own/probe"]["issues"].append(node(2, "2999-01-01T10:00:00Z"))
         self.call("sammeln")
         self.assertEqual(self.remote.read("schema.md"), daten.schema_text())
+
+    # Puffer aus Cloud-Sitzungen
+
+    def cloud(self, identifier, *stamps, source="a" * 12, extra=(), **options):
+        batch = [{"schema": 1, "zeit": f"2026-01-0{day}T10:00:00.000001+00:00", "ereignis": "lauf_ende", "issue": 3}
+                 for day in stamps]
+        marker = lib.format_marker(lib.BUFFER_MARK, {"schema": 1, "quelle": source, "ereignisse": [*batch, *extra]})
+        return note(f"{marker}\nZählwerte", identifier=identifier, **options)
+
+    def test_buffers_are_transferred_and_their_comments_deleted(self):
+        other = note("Zählwerte, aber von Hand", identifier="C9")
+        self.github.add("own/probe", [node(3, comments=[self.cloud("C1", 1, 2), other, self.cloud("C2", 3)])],
+                        [node(7, commits=["x"], comments=[self.cloud("C3", 4, source="b" * 12)])])
+        self.assertIn("4 Ereignisse aus Cloud-Sitzungen", self.call("sammeln"))
+        self.assertEqual([row["projekt"] for row in self.remote.events()], ["probe"] * 4)
+        self.assertEqual({name for name in self.remote.files() if name.startswith("ereignisse/")},
+                         {f"ereignisse/probe/2026-01/{source * 12}.jsonl" for source in "ab"})
+        self.assertEqual(sorted(self.github.deleted), ["C1", "C2", "C3"])
+        self.assertEqual(self.github.repos["own/probe"]["issues"][0]["comments"], [other])
+        self.assertNotIn("Cloud", self.call("sammeln"))
+        self.assertEqual(len(self.remote.events()), 4)
+
+    def test_abort_before_the_push_deletes_nothing(self):
+        self.github.add("own/probe", [node(3, comments=[self.cloud("C1", 1, 2)])])
+        hook = self.remote.path / "hooks/pre-receive"
+        hook.write_text("#!/bin/sh\nexit 1\n")
+        hook.chmod(0o755)
+        self.call("sammeln", code=2)
+        self.assertEqual((self.github.deleted, self.remote.events()), ([], []))
+        hook.unlink()
+        self.assertIn("2 Ereignisse", self.call("sammeln"))
+        self.assertEqual((self.github.deleted, len(self.remote.events())), (["C1"], 2))
+
+    def test_abort_between_push_and_deletion_is_cleaned_up(self):
+        self.github.add("own/probe", [node(3, comments=[self.cloud("C1", 1, 2)])])
+        with mock.patch.object(daten, "_delete_transferred", side_effect=KeyboardInterrupt), \
+                self.assertRaises(KeyboardInterrupt):
+            daten.collect()
+        self.assertEqual((self.github.deleted, len(self.remote.events())), ([], 2))
+        self.call("sammeln")
+        self.assertEqual((self.github.deleted, len(self.remote.events())), (["C1"], 2))
+
+    def test_failed_deletion_is_repeated_and_a_missing_comment_is_fine(self):
+        self.github.add("own/probe", [node(3, comments=[self.cloud("C1", 1), self.cloud("C2", 2)])])
+        self.github.delete_fails = True
+        self.assertIn("2 übertragene Kommentare ließen sich nicht löschen", self.call("sammeln"))
+        self.github.delete_fails = False
+        self.github.repos["own/probe"]["issues"][0]["comments"].pop()
+        self.assertNotIn("nicht löschen", self.call("sammeln"))
+        self.assertEqual((self.github.deleted, len(self.remote.events())), (["C1"], 2))
+
+    def test_double_events_are_stored_once(self):
+        self.github.add("own/probe", [node(3, comments=[self.cloud("C1", 1, 2), self.cloud("C2", 2, 3)])])
+        self.assertIn("3 Ereignisse", self.call("sammeln"))
+        self.assertEqual((sorted(self.github.deleted), len(self.remote.events())), (["C1", "C2"], 3))
+
+    def test_buffers_of_strangers_are_ignored(self):
+        self.github.add("own/probe", [node(3, comments=[self.cloud("C1", 1, login="reader", association="NONE")])])
+        self.call("sammeln")
+        self.assertEqual((self.github.deleted, self.remote.events()), ([], []))
+
+    def test_refused_events_stay_at_github(self):
+        bad = {"schema": 1, "zeit": "2026-01-05T10:00:00+00:00", "ereignis": "lauf_ende", "grund": SECRET}
+        self.github.add("own/probe", [node(3, comments=[
+            self.cloud("C1", 1, extra=[bad, SECRET]), self.cloud("C2", 2, source="../../weg"), self.cloud("C3", 3)])])
+        out = self.call("sammeln")
+        self.assertEqual(out.count("an #3 enthält ungültige Ereignisse"), 2)
+        self.assertNotIn(SECRET, out)
+        self.assertEqual((self.github.deleted, len(self.remote.events())), (["C3"], 2))
+        self.assertNotIn(SECRET, "".join(self.remote.read(name) for name in self.remote.files()))
+
+    def test_buffers_in_a_newer_format_wait_for_a_newer_kit(self):
+        comment = self.cloud("C1", 1)
+        newer = {**comment, "body": comment["body"].replace('"schema": 1}', '"schema": 2}')}
+        self.assertNotEqual(newer, comment)
+        self.github.add("own/probe", [node(3, comments=[newer])])
+        self.assertIn("Erst das Kit aktualisieren", self.call("sammeln", code=1))
+        self.assertEqual((self.github.deleted, self.snapshots()), ([], []))
+        self.github.add("own/probe", [node(3, comments=[comment])])
+        self.assertIn("1 Ereignisse", self.call("sammeln"))
+
+    def test_what_the_cloud_writes_can_be_collected(self):
+        batch = [{"schema": 1, "zeit": "2026-01-01T10:00:00+00:00", "ereignis": "lauf_ende", "issue": 3}]
+        [body] = daten._comment_bodies("c" * 12, batch)
+        self.github.add("own/probe", [node(3, comments=[note(body, identifier="C1")])])
+        self.call("sammeln")
+        self.assertEqual((self.github.deleted, self.remote.events()), (["C1"], [{**batch[0], "projekt": "probe"}]))
 
     def test_without_setup_or_projects(self):
         self.settings.unlink()

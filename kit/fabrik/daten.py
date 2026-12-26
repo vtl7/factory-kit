@@ -335,6 +335,24 @@ def _sort(content, project):
     return months, rejected
 
 
+def _add(store, project, source, months):
+    """Append events that are not in the data repo yet. Returns (added, known)."""
+    added = known = 0
+    for month, batch in months.items():
+        seen = store.sent_keys(project, [month])
+        fresh = []
+        for event in batch:
+            if events.key(event) in seen:
+                known += 1
+            else:
+                seen.add(events.key(event))
+                fresh.append(event)
+        if fresh:
+            events.append(store.clone / "ereignisse" / project / month / f"{source}.jsonl", fresh)
+        added += len(fresh)
+    return added, known
+
+
 def send(limit=MANUAL_LIMIT_S, wait=True):
     """Push the buffers of all entered projects. Returns counts, or None if there was nothing to do."""
     settings = load_settings()
@@ -357,18 +375,8 @@ def send(limit=MANUAL_LIMIT_S, wait=True):
                     continue
                 months, rejected = _sort(content, project)
                 taken[path] = content, rejected
-                for month, batch in months.items():
-                    seen = store.sent_keys(project, [month])
-                    fresh = []
-                    for event in batch:
-                        if events.key(event) in seen:
-                            known += 1
-                        else:
-                            seen.add(events.key(event))
-                            fresh.append(event)
-                    if fresh:
-                        events.append(store.clone / "ereignisse" / project / month / f"{settings[1]}.jsonl", fresh)
-                    sent += len(fresh)
+                fresh, old = _add(store, project, settings[1], months)
+                sent, known = sent + fresh, known + old
             return sent, known
 
         sent, known = store.publish(change, "Ereignisse")
@@ -501,41 +509,106 @@ def sent_keys(repo):
 
 # --- Collect from GitHub ------------------------------------------------------------
 
+def _take_buffers(store, project, buffers):
+    """Copy events from comments of cloud sessions.
+
+    Returns (added, numbers with refused events, {comment id: keys} of the comments that may go).
+    """
+    added, refused, done = 0, [], {}
+    for identifier, number, payload in buffers:
+        source, batch = payload.get("quelle"), payload.get("ereignisse")
+        if not isinstance(source, str) or not SOURCE.fullmatch(source) or not isinstance(batch, list):
+            refused.append(number)
+            continue
+        months, rejected = _sort("\n".join(map(json.dumps, batch)).encode(), project)
+        added += _add(store, project, source, months)[0]
+        if rejected:
+            refused.append(number)
+        else:
+            done[identifier] = [events.key(event) for month in months.values() for event in month]
+    return added, refused, done
+
+
+def _delete_transferred(store, pending):
+    """Delete comments whose events are all in the data repo. Returns how many are left for the next time."""
+    left = {}
+    for identifier, (project, keys) in _load_pending(pending).items():
+        if not {tuple(key) for key in keys} <= store.sent_keys(project):
+            continue  # nie übertragen: Der Abzug fehlt dann auch, und 'sammeln' findet den Kommentar wieder
+        try:
+            snapshots.delete_comment(store._run, identifier)
+        except lib.FabrikError:
+            left[identifier] = project, keys
+    _save_pending(pending, left)
+    return len(left)
+
+
+def _load_pending(path):
+    return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+
+
+def _save_pending(path, entries):
+    staged = path.with_name(path.name + ".neu")
+    staged.write_text(json.dumps(entries), encoding="utf-8")
+    staged.replace(path)
+
+
 def collect():
-    """Write a snapshot per project. Returns {project: (issues, prs), None if switched off, or an error}."""
+    """Write a snapshot per project and take over the buffers of cloud sessions.
+
+    Returns ({project: result}, comments left to delete). A result is
+    (issues, prs, events, numbers with refused events), None if switched off, or an error.
+    """
     settings = load_settings()
     if settings is None:
         raise lib.FabrikError("Kein Daten-Repo eingerichtet. Erst 'fabrik daten einrichten' ausführen.")
     with store_lock(True):
         store = Store(settings[0], COLLECT_LIMIT_S)
         results = {}
+        # Merkt sich vor dem Push, welche Kommentare danach weg dürfen. So räumt der nächste Aufruf nach
+        # einem Abbruch auf, auch wenn der Abzug schon gesendet ist.
+        pending = store.folder / "kommentare.json"
+        earlier = _load_pending(pending)
 
         def change():
             # Ein neuer Versuch liest erneut: Der andere Rechner kann denselben Zeitraum gesammelt haben.
             results.clear()
+            done = dict(earlier)
             for project, entry in store.projects().items():
                 try:
-                    results[project] = snapshots.collect(
+                    found = snapshots.collect(
                         store._run, store.clone / "github" / project, project, entry["repo"])
+                    if found is None:
+                        results[project] = None
+                        continue
+                    added, refused, finished = _take_buffers(store, project, found[1])
+                    results[project] = *found[0], added, refused
+                    done.update({identifier: (project, keys) for identifier, keys in finished.items()})
                 except (lib.FabrikError, OSError, ValueError, KeyError, TypeError) as exc:
                     results[project] = exc
             if any(isinstance(result, tuple) for result in results.values()):
                 (store.clone / "schema.md").write_text(schema_text(), encoding="utf-8")
+            _save_pending(pending, done)
 
         store.publish(change, "Abzüge aus GitHub")
-        return results
+        return results, _delete_transferred(store, pending)
 
 
-def print_collected(results):
+def print_collected(results, left):
     for project, result in results.items():
         if result is None:
             print(f"{project}: übersprungen (daten: aus).")
         elif isinstance(result, tuple):
-            print(f"{project}: {result[0]} Issues und {result[1]} PRs neu oder geändert.")
+            print(f"{project}: {result[0]} Issues und {result[1]} PRs neu oder geändert"
+                  + (f", {result[2]} Ereignisse aus Cloud-Sitzungen." if result[2] else "."))
+            for number in result[3]:
+                print(f"{project}: Der Puffer-Kommentar an #{number} enthält ungültige Ereignisse und bleibt stehen.")
         elif isinstance(result, lib.FabrikError):
             print(f"{project}: NICHT gesammelt. {result}")
         else:
             print(f"{project}: NICHT gesammelt. Unerwartete Antwort von GitHub ({type(result).__name__}).")
+    if left:
+        print(f"{left} übertragene Kommentare ließen sich nicht löschen. Der nächste Aufruf versucht es erneut.")
     if not results:
         print("Keine Projekte eingetragen. 'fabrik init' trägt Projekte ein.")
     return 1 if any(isinstance(result, Exception) for result in results.values()) else 0
@@ -597,7 +670,7 @@ def execute(args):
     if args.daten_cmd == "status":
         return status()
     if args.daten_cmd == "sammeln":
-        return print_collected(collect())
+        return print_collected(*collect())
     result = send()
     if result is None:
         print("Der Puffer ist leer.")

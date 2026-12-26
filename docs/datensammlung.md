@@ -1,6 +1,6 @@
 # Datensammlung und Dashboard – Konzept
 
-Stand 26. Dezember 2026. Das Konzept ist abgeschlossen, gebaut sind davon die Scheiben 1 und 2 und von Scheibe 3 die Abzüge aus GitHub und das Schreiben der Kommentare aus Cloud-Sitzungen. Jede [Scheibe](#scheiben) braucht vor dem Bau ein Auftragsblatt. Bei Widerspruch gilt [`KONZEPT.md`](../KONZEPT.md).
+Stand 26. Dezember 2026. Das Konzept ist abgeschlossen, gebaut sind davon die Scheiben 1 bis 3. Jede [Scheibe](#scheiben) braucht vor dem Bau ein Auftragsblatt. Bei Widerspruch gilt [`KONZEPT.md`](../KONZEPT.md).
 
 ## Ziel
 
@@ -66,7 +66,7 @@ Daten-Repo + GitHub ── fabrik dashboard ──▶ Lagebild und Auswertung, l
 
 Gesendet wird am Ende jedes Bau- und Prüfschritts. Klappt das nicht, bleibt das Ereignis im Puffer und geht beim nächsten Mal mit. So funktioniert die Sammlung lokal und in geplanten Aufgaben.
 
-**Cloud-Sitzungen** schreiben nicht direkt ins Daten-Repo. Am Ende jedes Bau- und Prüfschritts hängt das Kit dort den Puffer als Kommentar mit dem Marker `fabrik-puffer` ans Issue des Auftrags, ohne Issue an den PR, nur mit Zählwerten. Ereignisse ohne beides werden verworfen und gezählt gemeldet. Erlaubt wird das je Projekt mit `cloud_kommentare: an` in `.fabrik/fabrik.yml`, ab Werk ist es aus: Eine Cloud-Sitzung kennt die Einstellungen des Rechners nicht. Ohne Erlaubnis wird der Puffer verworfen. Schlägt der Kommentar fehl, bleibt er stehen. Freitext lehnt der Formatprüfer ab. `fabrik daten sammeln` holt diese Kommentare ab und überträgt sie ins Daten-Repo. `sammeln` übernimmt nur Puffer-Kommentare und Urteile von Konten mit Schreibrecht am Repo, nach derselben Regel wie die Prüfung. Ist das Projekt-Repo nicht privat, entfällt der Kommentar: Der Puffer wird verworfen, und es zählen nur die Daten, die ohnehin bei GitHub liegen. Direktes Schreiben aus der Cloud ins Daten-Repo ist eine spätere Erweiterung.
+**Cloud-Sitzungen** schreiben nicht direkt ins Daten-Repo. Am Ende jedes Bau- und Prüfschritts hängt das Kit dort den Puffer als Kommentar mit dem Marker `fabrik-puffer` ans Issue des Auftrags, ohne Issue an den PR, nur mit Zählwerten. Ereignisse ohne beides werden verworfen und gezählt gemeldet. Erlaubt wird das je Projekt mit `cloud_kommentare: an` in `.fabrik/fabrik.yml`, ab Werk ist es aus: Eine Cloud-Sitzung kennt die Einstellungen des Rechners nicht. Ohne Erlaubnis wird der Puffer verworfen. Schlägt der Kommentar fehl, bleibt er stehen. Freitext lehnt der Formatprüfer ab. `fabrik daten sammeln` holt diese Kommentare ab, überträgt sie ins Daten-Repo, eine Datei je Sitzung, und löscht sie nach erfolgreichem Push. Andere Kommentare löscht es nie. Enthält einer ungültige Ereignisse, werden nur die gültigen übertragen, und er bleibt mit einem Hinweis stehen. Nach einem Abbruch räumt der nächste Aufruf auf demselben Rechner auf. `sammeln` übernimmt nur Puffer-Kommentare und Urteile von Konten mit Schreibrecht am Repo, nach derselben Regel wie die Prüfung. Ist das Projekt-Repo nicht privat, entfällt der Kommentar: Der Puffer wird verworfen, und es zählen nur die Daten, die ohnehin bei GitHub liegen. Direktes Schreiben aus der Cloud ins Daten-Repo ist eine spätere Erweiterung.
 
 ### Das Daten-Repo
 
@@ -164,7 +164,7 @@ Quelle sind die Issues und PRs bei GitHub, gelesen mit `gh`, und der jüngste Ko
 
 1. **Ereignisformat und Puffer:** Prüfer für das Format, `usage.py` schreibt in den Puffer, das bestehende `usage.jsonl` wird übernommen. Gebaut.
 2. **Daten-Repo:** `einrichten`, `senden`, `status`, Eintrag durch `fabrik init`, Sperre bei öffentlichem Repo. Gebaut.
-3. **GitHub-Abzüge:** `sammeln` für Urteile, Issues, PRs, Reverts, Eingriffe und die Puffer-Kommentare aus Cloud-Sitzungen. Gebaut sind die Abzüge und das Schreiben der Kommentare, das Abholen folgt.
+3. **GitHub-Abzüge:** `sammeln` für Urteile, Issues, PRs, Reverts, Eingriffe und die Puffer-Kommentare aus Cloud-Sitzungen. Gebaut.
 4. **Dashboard:** Lagebild über alle Projekte, dann Auswertung mit den Kennzahlen für die Entscheidungen 1 und 2 und der Reibungsliste.
 5. **Sitzungszählwerte:** Zählwerte aus den Verläufen von Claude und Partner, verknüpft mit PR und Issue.
 
