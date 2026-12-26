@@ -158,6 +158,13 @@ class Store:
         self.git("symbolic-ref", "HEAD", "refs/heads/main")
         return False
 
+    def reset(self, folder):
+        """Undo all changes to a folder since the last commit."""
+        if (self.clone / folder).exists():
+            shutil.rmtree(self.clone / folder)
+        if self.git("cat-file", "-e", f"HEAD:{folder}", check=False):
+            self.git("checkout", "-q", "HEAD", "--", folder)
+
     def check_schema(self):
         path = self.clone / "schema.md"
         text = path.read_text(encoding="utf-8") if path.is_file() else ""
@@ -398,9 +405,11 @@ def in_cloud():
 def _cloud_source(base):
     """Random identifier of this session, kept next to the buffer."""
     path = base / "cloud-quelle"
-    if not path.is_file():
-        path.write_text(secrets.token_hex(6), encoding="utf-8")
-    return path.read_text(encoding="utf-8")
+    source = path.read_text(encoding="utf-8") if path.is_file() else ""
+    if not SOURCE.fullmatch(source):  # fehlt oder nach einem Abbruch unvollständig
+        source = secrets.token_hex(6)
+        path.write_text(source, encoding="utf-8")
+    return source
 
 
 def _comment_bodies(source, batch):
@@ -586,6 +595,9 @@ def collect():
                     done.update({identifier: (project, keys) for identifier, keys in finished.items()})
                 except (lib.FabrikError, OSError, ValueError, KeyError, TypeError) as exc:
                     results[project] = exc
+                    # Ein Abzug ohne die Ereignisse würde den Stand vorrücken, und die Kommentare fielen heraus.
+                    for folder in ("github", "ereignisse"):
+                        store.reset(f"{folder}/{project}")
             if any(isinstance(result, tuple) for result in results.values()):
                 (store.clone / "schema.md").write_text(schema_text(), encoding="utf-8")
             _save_pending(pending, done)

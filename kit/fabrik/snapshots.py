@@ -11,6 +11,7 @@ import json
 import re
 import sys
 from datetime import datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 from urllib.parse import quote
 
@@ -23,7 +24,10 @@ SIZES = ("S", "M", "L")
 LABELS = ("Idee", "Konzept", "Stapel", "In Arbeit", "nachts", lib.LABEL_WAITING, lib.LABEL_STUCK, lib.LABEL_INCIDENT,
           lib.LABEL_URGENT, lib.LABEL_CLAUDE_ONLY)
 INTERVENTION = "Eingriff:"
-SIZE = re.compile(r"Größe\W{0,12}([SML])\b(?!\s*(?:,|/|oder)\s*[SML]\b)")
+# Nur das Feld am Zeilenanfang, nicht jede Erwähnung im Text.
+SIZE = re.compile(r"^[ \t>*#-]*Größe\W{0,12}([SML])\b(?!\s*(?:,|/|oder)\s*[SML]\b)", re.M)
+ISSUE_NUMBER = re.compile(r"#(\d+)")
+LONGEST_NUMBER = 12  # Ziffern. Längere Zahlen sind keine Nummern und können int() scheitern lassen.
 BUILDER = re.compile(r"^Gebaut-von:[ \t]*(\S+)[ \t]*$", re.M | re.I)
 REVERT_BRANCH = re.compile(r"revert-(\d+)-")
 AUDIT_BRANCH = re.compile(r"fabrik/revert-([0-9a-f]{7,40})")
@@ -132,6 +136,16 @@ def _repository(run, repo, fields, **variables):
     return found
 
 
+def _now(run):
+    """The time at GitHub. A wrong clock of this machine would skip changes for good."""
+    code, out, _ = run(["gh", "api", "--include", "rate_limit"])
+    found = re.search(r"^date:[ \t]*([^\r\n]+)", out, re.M | re.I) if code == 0 else None
+    try:
+        return parsedate_to_datetime(found[1]).astimezone(timezone.utc)
+    except (TypeError, ValueError, IndexError):
+        raise lib.FabrikError("GitHub nennt keine Uhrzeit.") from None
+
+
 def switched_on(run, repo):
     """The 'daten' setting on the main branch of the project."""
     blob = _repository(run, repo, 'object(expression:"HEAD:%s"){... on Blob{text}}' % lib.CONFIG_PATH)["object"]
@@ -169,6 +183,11 @@ def _changed(run, repo, kind, since):
         after = page["pageInfo"]["endCursor"]
 
 
+def _issue_numbers(text):
+    text = ISSUE_NUMBER.sub(lambda match: match[0] if len(match[1]) <= LONGEST_NUMBER else "", text or "")
+    return [number for number in lib.referenced_issues(text) if number > 0]
+
+
 def _time(value):
     return re.sub(r"Z$", "+00:00", value) if value else None
 
@@ -190,7 +209,7 @@ class Reader:
     def _trusted(self, comment):
         login = (comment.get("author") or {}).get("login")
         if login not in self.writers:
-            self.writers[login] = lib.can_write(comment)
+            self.writers[login] = lib.can_write(comment, call=self.run)
         return self.writers[login]
 
     def _comments(self, node):
@@ -243,7 +262,8 @@ class Reader:
         """(is a revert, number of the reverted PR or None)."""
         branch = node["headRefName"] or ""
         by_number = REVERT_BRANCH.match(branch)
-        if by_number:
+        # Der Name allein genügt nicht: 'revert-2024-layout' ist kein Revert. GitHub nennt den PR auch im Text.
+        if by_number and re.search(r"^Reverts \S*#%s\b" % by_number[1], node["body"] or "", re.M):
             return True, int(by_number[1])
         audit = AUDIT_BRANCH.fullmatch(branch)
         shas = [audit[1]] if audit else [sha for message in messages for sha in REVERT_COMMIT.findall(message)]
@@ -259,7 +279,7 @@ class Reader:
         revert, number = self._reverted(node, messages)
         builders = {name for message in messages for name in BUILDER.findall(message) if events._identifier(name)}
         values.update(
-            issues=[issue for issue in lib.referenced_issues(node["body"]) if issue > 0],
+            issues=_issue_numbers(node["body"]),
             gemergt=_time(node["mergedAt"]), gebaut_von=sorted(builders), urteile=list(self._verdicts(node)),
             revert=revert or None, revert_von=number)
         return _keep(PULL, values)
@@ -295,7 +315,7 @@ def collect(run, folder, project, repo):
     """
     if not switched_on(run, repo):
         return None
-    now = datetime.now(timezone.utc)
+    now = _now(run)
     earlier = [_load(path) for path in sorted(folder.glob("*.json"))]
     since = max(datetime.fromisoformat(entry["stand"]) for entry in earlier) - OVERLAP if earlier else None
     path = folder / f"{now:%Y-%m-%d}.json"

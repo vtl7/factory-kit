@@ -8,7 +8,8 @@ import sys
 import threading
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
-from datetime import datetime
+from datetime import datetime, timezone
+from email.utils import format_datetime
 from unittest import mock
 
 from helpers import ROOT, FakeGh, RepoCase, git, lib, quota_json, verdict_comment
@@ -381,7 +382,12 @@ class GitHub:
     def __init__(self):
         self.repos = {}
         self.before = None
+        self.now = None
         self.deleted, self.delete_fails = [], False
+
+    def clock(self, args):
+        now = self.now or datetime.now(timezone.utc)
+        return 0, f"HTTP/2.0 200 OK\r\nDate: {format_datetime(now, usegmt=True)}\r\n\r\n{{}}", ""
 
     def add(self, repo, issues=(), pulls=(), config="daten: an\n"):
         self.repos[repo] = {"issues": list(issues), "pullRequests": list(pulls), "config": config}
@@ -437,6 +443,7 @@ class CollectTest(DataCase):
         super().setUp()
         self.github = GitHub()
         self.fake.on(["api", "graphql"], self.github)
+        self.fake.on(["api", "--include", "rate_limit"], self.github.clock)
         self.fake.on(["api", "--hostname", "github.com", "repos/own/probe/collaborators/reader/permission"], {"permission": "read"})
         self.fake.on(["api", "--hostname", "github.com", "repos/own/probe/collaborators/writer/permission"], {"permission": "write"})
         self.set_up()
@@ -452,9 +459,40 @@ class CollectTest(DataCase):
         return int(git(self.remote.path, "rev-list", "--count", "main"))
 
     def at(self, moment):
-        clock = mock.patch.object(snapshots, "datetime", wraps=datetime)
-        clock.start().now.return_value = datetime.fromisoformat(moment)
-        self.addCleanup(clock.stop)
+        self.github.now = datetime.fromisoformat(moment)
+
+    def test_wrong_clock_of_this_machine_loses_nothing(self):
+        ahead = mock.patch.object(snapshots, "datetime", wraps=datetime)
+        ahead.start().now.return_value = datetime.fromisoformat("2026-02-01T10:20:00+00:00")
+        self.addCleanup(ahead.stop)
+        self.github.add("own/probe", [node(3)])
+        self.at("2026-02-01T10:00:00+00:00")
+        self.call("sammeln")
+        self.assertEqual(self.snapshots()[0]["stand"], "2026-02-01T10:00:00+00:00")
+        self.github.add("own/probe", [node(3, "2026-02-01T10:10:00Z", comments=[self.cloud("C1", 1)])])
+        self.at("2026-02-01T10:15:00+00:00")
+        self.assertIn("1 Ereignisse", self.call("sammeln"))
+        self.assertEqual(self.github.deleted, ["C1"])
+
+    def test_missing_time_of_github_is_an_error(self):
+        self.github.add("own/probe", [node(3)])
+        for answer in ("HTTP/2.0 200 OK\r\n\r\n{}", "HTTP/2.0 200 OK\r\nDate: gestern\r\n\r\n{}"):
+            self.fake.on(["api", "--include", "rate_limit"], answer)
+            self.assertIn("NICHT gesammelt. GitHub nennt keine Uhrzeit", self.call("sammeln", code=1))
+        self.assertEqual(self.snapshots(), [])
+
+    def test_every_request_has_a_time_limit(self):
+        self.github.add("own/probe", [node(3, comments=[note("Eingriff: Neustart", "writer", "MEMBER")])])
+        real, limits = lib._run_impl, []
+
+        def spy(args, cwd=None, input_text=None, timeout=None):
+            if args[:2] == ["gh", "api"]:
+                limits.append(timeout)
+            return real(args, cwd=cwd, input_text=input_text, timeout=timeout)
+        with mock.patch.object(lib, "_run_impl", spy):
+            self.call("sammeln")
+        self.assertGreater(len(limits), 3)
+        self.assertNotIn(None, limits)
 
     def test_issue_fields(self):
         self.github.add("own/probe", [
@@ -487,6 +525,21 @@ class CollectTest(DataCase):
                  {"urteil": "CHANGES", "scheibe": "1/2", "zeit": zeit, "pruefer": "codex", "runde": 1, "stufe": "tief"},
                  {"urteil": "APPROVE", "zeit": zeit, "pruefer": "claude", "runde": 1, "stufe": "tief"}]}])
 
+    def test_size_comes_only_from_its_own_line(self):
+        texts = {1: "Ein Subagent prüft bei Größe L genauer.", 2: "| `tief` | Design bei Größe L, PR-Prüfung |",
+                 3: "Bei Größe L mehr.\n\n- **Größe:** S", 4: "## Größe\n\nM", 5: "**Größe: L**", 6: "Größe M"}
+        self.github.add("own/probe", [node(number, body=text) for number, text in texts.items()])
+        self.call("sammeln")
+        self.assertEqual([issue.get("groesse") for issue in self.snapshots()[0]["issues"]],
+                         [None, None, "S", "M", "L", "M"])
+
+    def test_strangers_cannot_stop_the_collection(self):
+        deep = f'<!-- {lib.BUFFER_MARK} {{"a":{"[" * 30000}{"]" * 30000}}} -->'
+        self.github.add("own/probe", [node(3, comments=[note(deep, "reader", "NONE")])],
+                        [node(7, commits=["x"], body=f"Refs #{'9' * 5000}, Refs #0 und Refs #4")])
+        self.assertIn("1 Issues und 1 PRs", self.call("sammeln"))
+        self.assertEqual(self.snapshots()[0]["prs"][0]["issues"], [4])
+
     def test_reverts_name_the_pull_request_if_known(self):
         sha = "abc1234" + "0" * 33
         self.fake.on(["api", "repos/own/probe/commits/abc1234/pulls"], [{"number": 7, "merge_commit_sha": sha}])
@@ -494,13 +547,14 @@ class CollectTest(DataCase):
         self.fake.on(["api", "repos/own/probe/commits/fff0000/pulls"], lambda args: (1, "", "HTTP 422"))
         self.github.add("own/probe", pulls=[
             node(8, commits=["x"], headRefName="fabrik/revert-abc1234"),
-            node(9, commits=["x"], headRefName="revert-6-fix/etwas"),
+            node(9, commits=["x"], headRefName="revert-6-fix/etwas", body="Reverts own/probe#6"),
             node(10, commits=[f'Revert "x"\n\nThis reverts commit {sha}.']),
             node(11, commits=["x"], headRefName="fabrik/revert-fff0000"),
-            node(12, commits=["x\n\nThis reverts commit fff0000."]), node(13, commits=["x"])])
+            node(12, commits=["x\n\nThis reverts commit fff0000."]), node(13, commits=["x"]),
+            node(14, commits=["x"], headRefName="revert-2024-layout", body="Neues Layout, siehe own/probe#20")])
         self.call("sammeln")
         self.assertEqual([(pull.get("revert"), pull.get("revert_von")) for pull in self.snapshots()[0]["prs"]],
-                         [(True, 7), (True, 6), (True, 7), (True, None), (None, None), (None, None)])
+                         [(True, 7), (True, 6), (True, 7), (True, None), (None, None), (None, None), (None, None)])
 
     def test_only_changes_after_the_first_snapshot(self):
         self.github.add("own/probe", [node(number) for number in (1, 2, 3)])
@@ -645,6 +699,29 @@ class CollectTest(DataCase):
             daten.collect()
         self.assertEqual((self.github.deleted, len(self.remote.events())), ([], 2))
         self.call("sammeln")
+        self.assertEqual((self.github.deleted, len(self.remote.events())), (["C1"], 2))
+
+    def test_failed_transfer_leaves_no_snapshot_behind(self):
+        git(self.repo, "remote", "set-url", "origin", "https://example.com/own/zwei.git")
+        self.set_up()
+        self.github.add("own/probe", [node(3)])
+        self.github.add("own/zwei", [node(3)])
+        self.at("2026-02-01T10:00:00+00:00")
+        self.call("sammeln")
+        self.github.add("own/probe", [node(3, "2026-02-01T11:00:00Z", labels=["Stapel"], comments=[self.cloud("C1", 1, 2)])])
+        self.github.add("own/zwei", [node(3, "2026-02-01T11:00:00Z", labels=["Stapel"])])
+        self.at("2026-02-02T10:00:00+00:00")
+        real = events.append
+
+        def full(path, batch):
+            real(path, batch[:1])
+            raise OSError("Datenträger voll")
+        with mock.patch.object(events, "append", full):
+            out = self.call("sammeln", code=1)
+        self.assertIn("probe: NICHT gesammelt", out)
+        self.assertIn("zwei: 1 Issues", out)
+        self.assertEqual((self.github.deleted, self.remote.events(), len(self.snapshots())), ([], [], 1))
+        self.assertIn("2 Ereignisse", self.call("sammeln"))
         self.assertEqual((self.github.deleted, len(self.remote.events())), (["C1"], 2))
 
     def test_failed_deletion_is_repeated_and_a_missing_comment_is_fine(self):
@@ -838,6 +915,16 @@ class CloudTest(DataCase):
         self.assertEqual(len(self.comments()), 1)
         self.assertNotIn(SECRET, self.posted[0][1])
         self.assertIn(SECRET, (path.parent / "abgelehnt.jsonl").read_text())
+
+    def test_broken_source_file_is_replaced(self):
+        (self.tmp / "cloud-quelle").write_text("")
+        self.log(issue=3)
+        self.quietly()
+        self.log(issue=3)
+        self.quietly()
+        first, second = (payload["quelle"] for _, payload in self.comments())
+        self.assertRegex(first, daten.SOURCE)
+        self.assertEqual(first, second)
 
     def test_failed_comment_keeps_only_its_own_events(self):
         self.log(issue=3)
