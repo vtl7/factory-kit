@@ -8,6 +8,8 @@ Solange die Hauptnummer 0 ist, kann jede Nebenversion (0.x) Inkompatibles mitbri
 
 ## Unveröffentlicht
 
+## 0.6.1 – 2026-12-26
+
 ### Hinzugefügt
 
 - Selbsttest der Datensammlung (`.claude/fabrik/selbsttest.py`). Das Gate startet ihn, sobald sich etwas unter `.claude/fabrik/` ändert, und wird bei einem Fehler rot. Er prüft ohne echten Versand: `daten: aus`, kein Freitext, kein Versand an öffentliche oder nicht prüfbare Ziele, der Puffer bleibt bei fehlgeschlagenem Push. In der CI kommt das Gate aus dem Basiszweig. Beim Update auf diese Version läuft der Selbsttest dort deshalb noch nicht. Von Hand: `python3 .claude/fabrik/selbsttest.py`.
