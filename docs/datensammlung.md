@@ -172,7 +172,7 @@ Später: Modell als Richter für auffällige Aufträge, ein fester Satz von Wied
 
 ## Grenzen
 
-- In Cloud-Sitzungen lässt GitHub laut Anthropic nur die REST-Schnittstelle zu. Der Kommentar läuft deshalb über `gh api`. Bau und Prüfung nutzen `gh issue` und `gh pr`, die GraphQL brauchen. Solange das so ist, entstehen in der Cloud kaum Ereignisse zu Aufträgen.
+- In Cloud-Sitzungen lässt GitHub laut Anthropic nur die REST-Schnittstelle zu. Der Kommentar läuft deshalb über `gh api`. Auch Bau, Prüfung und Skills nutzen nur `gh api`.
 - Endet eine Cloud-Sitzung, ohne ihren Puffer als Kommentar abzulegen, gehen dessen Ereignisse verloren. Bei öffentlichen Projekt-Repos zählen aus der Cloud nur die Daten bei GitHub.
 - Die Kommentare mit dem Puffer stehen am Issue, bis `sammeln` sie überträgt. Sie enthalten nur Zählwerte und Kennungen, sind für alle mit Lesezugriff auf das private Projekt-Repo aber sichtbar.
 - `daten: aus` stoppt neue Ereignisse. Was vorher im Puffer eines eingetragenen Projekts lag, kann ein anderes Projekt auf demselben Rechner noch mitsenden.

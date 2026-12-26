@@ -168,7 +168,7 @@ def decide_pr(info, config, action="Merge"):
         return DENY, f"{action} gesperrt: Prüfurteil {verdict['urteil']} für {head[:7]}."
     gate = lib.gate_state(info["checks"])
     if gate != "success":
-        hint = " Warten mit 'gh pr checks --watch'." if gate == "pending" else ""
+        hint = f" Warten mit 'python3 .claude/fabrik/ci.py wait --pr {info['number']}'." if gate == "pending" else ""
         return DENY, f"{action} gesperrt: Gate ({lib.GATE_CHECK_NAME}) ist {gate}.{hint}"
     computed = risk.classify(info["files"], config)
     stage = lib.stage_max(lib.label_stage(info["labels"]), computed["stage"])
