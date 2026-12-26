@@ -99,7 +99,7 @@ Eine Zeile JSON je Ereignis. Erlaubt sind nur diese Felder, Text nur als Kennung
 | `kontingent` | Prozent und Reset je Fenster (`fenster_5h`, `woche`) |
 | `kit_version` | Version des Kits im Projekt |
 
-Pflicht sind `schema`, `zeit` und `ereignis`. `projekt` fehlt im Puffer und wird erst beim Senden eingesetzt. Kennungen haben höchstens 64 Zeichen und weder Leerzeichen noch Schrägstrich. Ein Modellname mit Schrägstrich wird deshalb weggelassen.
+Zahlen liegen zwischen 0 und 2^53 − 1. Pflicht sind `schema`, `zeit` und `ereignis`. `projekt` fehlt im Puffer und wird erst beim Senden eingesetzt. Kennungen haben höchstens 64 Zeichen und weder Leerzeichen noch Schrägstrich. Ein Modellname mit Schrägstrich wird deshalb weggelassen.
 
 #### Ergebnisse
 

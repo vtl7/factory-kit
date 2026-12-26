@@ -240,6 +240,16 @@ class SendTest(DataCase):
         self.assertIn("Geheimer Text", (path.parent / "abgelehnt.jsonl").read_text(encoding="utf-8"))
         self.assertIn("3 abgelehnt", self.call("status"))
 
+    def test_oversized_number_does_not_block_the_buffer(self):
+        self.set_up()
+        self.log()
+        path = events.buffer_path(self.tmp, "own/probe")
+        bad = json.dumps(dict(json.loads(self.buffer()[0]), zaehler={"punkte": 10**400}))
+        path.write_text(bad + "\n" + path.read_text(encoding="utf-8"), encoding="utf-8")
+        self.assertIn("Gesendet: 1, schon vorhanden: 0, abgelehnt: 1", self.call("senden"))
+        self.assertEqual(self.buffer(), [])
+        self.assertEqual((path.parent / "abgelehnt.jsonl").read_text(encoding="utf-8"), bad + "\n")
+
     def test_abort_before_or_after_the_push_loses_and_doubles_nothing(self):
         self.set_up()
         self.log(2)
