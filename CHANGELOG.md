@@ -8,6 +8,8 @@ Solange die Hauptnummer 0 ist, kann jede Nebenversion (0.x) Inkompatibles mitbri
 
 ## Unveröffentlicht
 
+## 0.7.1 – 2026-12-26
+
 ### Behoben
 
 - Bei einem Merge ohne PR-Nummer prüft der Stufen-Hook nicht mehr einen fremden PR, dessen Branch nur gleich heißt. Nach `gh pr checkout` zählt der ausgecheckte PR. Gehört der Branch zu einem anderen Repo, etwa einem Fork, sperrt der Hook und verlangt die Nummer.
