@@ -28,6 +28,8 @@ import risk  # noqa: E402
 SEGMENT_SPLIT = re.compile(r"&&|\|\||[;|\n()]")
 MERGE_VALUE_FLAGS = {"-R", "--repo", "-t", "--subject", "-b", "--body", "-F", "--body-file",
                      "-A", "--author-email", "--match-head-commit"}
+API_MERGE = re.compile(r"repos/(\S+?)/pulls/([^/\s]+)/merge(?![\w/-])")
+AUTO_MERGE = re.compile(r"pulls/[^/\s]+/ccr/auto_merge")
 PASS, ASK, DENY = "pass", "ask", "deny"
 ORDER = (PASS, ASK, DENY)
 
@@ -79,38 +81,67 @@ def _push_destinations(tokens, current_branch, implicit=None):
     return dests
 
 
+def _pr_merge(args):
+    """(ref, repo) if these arguments of gh are a 'pr merge', else None."""
+    words, repo, i = [], None, 0
+    while i < len(args):
+        flag = re.fullmatch(r"--repo(?:=(.*))?|-[dmrs]*R=?(.*)", args[i])
+        if flag:
+            repo = flag.group(1) or flag.group(2)
+            if not repo:  # der Wert folgt als eigenes Argument
+                i += 1
+                repo = args[i] if i < len(args) else ""
+        elif args[i] in MERGE_VALUE_FLAGS:
+            i += 1
+        elif not args[i].startswith("-"):
+            words.append(args[i])
+        i += 1
+    return (words[2] if len(words) > 2 else None, repo) if words[:2] == ["pr", "merge"] else None
+
+
 def find_targets(command, ship_commands=None, main_branches="main", current_branch=None,
                  implicit="unset"):
-    """Return [(kind, detail)] for merge, api-merge, push-main and ship steps in a command."""
+    """Return [(kind, detail)] for merge, auto-merge, push-main and ship steps in a command."""
+    command = command.replace("\\\n", " ")
     ships = _as_list(ship_commands)
     mains = set(_as_list(main_branches))
-    targets = []
-    for match in re.finditer(r"repos/([^/\s]+/[^/\s]+)/pulls/(\d+)/merge", command):
-        targets.append(("merge", {"ref": match.group(2), "repo": match.group(1)}))
+    here, exported, targets = (None, "{owner}/{repo}"), None, []
+
+    def merge(ref, repo, default=None):
+        target = ("merge", {"ref": ref, "repo": default if repo in here and default else repo})
+        if target not in targets:
+            targets.append(target)
+
+    if AUTO_MERGE.search(command):
+        targets.append(("auto-merge", {}))
     for segment in SEGMENT_SPLIT.split(command):
         tokens = _tokens(segment.strip())
         if not tokens:
             continue
-        for i in range(len(tokens) - 2):
-            if Path(tokens[i]).name == "gh" and tokens[i + 1] == "pr" and tokens[i + 2] == "merge":
-                ref, repo, j = None, None, i + 3
-                while j < len(tokens):
-                    tok = tokens[j]
-                    if tok in MERGE_VALUE_FLAGS:
-                        if tok in ("-R", "--repo") and j + 1 < len(tokens):
-                            repo = tokens[j + 1]
-                        j += 2
-                        continue
-                    if not tok.startswith("-") and ref is None:
-                        ref = tok
-                    j += 1
-                targets.append(("merge", {"ref": ref, "repo": repo}))
-        if "git" in [Path(t).name for t in tokens] and "push" in tokens:
+        names = [Path(token).name for token in tokens]
+        # Nur eine echte Zuweisung zählt, nicht dieselben Zeichen in einem Text hinter gh.
+        before = tokens[:names.index("gh")] if "gh" in names else tokens if tokens[0] == "export" else []
+        assigned = next((token.split("=", 1)[1] for token in before if token.startswith("GH_REPO=")), exported)
+        if tokens[0] == "export":
+            exported = assigned
+        if "gh" in names or "curl" in names:
+            for match in filter(None, map(API_MERGE.search, tokens)):  # auch mit Variablen im Pfad
+                merge(match.group(2), match.group(1), assigned)
+        for i, name in enumerate(names):
+            found = _pr_merge(tokens[i + 1:]) if name == "gh" else None
+            if found:
+                merge(*found, assigned)
+        if "git" in names and "push" in tokens:
             dests = _push_destinations(tokens, current_branch, implicit)
             if dests is None or dests & mains:
                 targets.append(("push-main", {}))
         if any(_is_ship(segment, tokens, ship) for ship in ships):
             targets.append(("ship", {}))
+    # Zuletzt der ganze Text: Ein Merge kann auch in einem anderen Programm stecken.
+    for match in re.finditer(r"repos/([^/\s]+/[^/\s]+)/pulls/(\d+)/merge(?![\w/-])", command):
+        seen = [detail["ref"] for kind, detail in targets if kind == "merge"]
+        if match.group(1) not in here or match.group(2) not in seen:
+            merge(match.group(2), match.group(1))
     return targets
 
 
@@ -221,6 +252,9 @@ def decide(command, root):
             if kind == "merge":
                 info = lib.pr_info(detail["ref"], detail["repo"], cwd=root)
                 results.append(decide_merge(info, config, root))
+            elif kind == "auto-merge":
+                results.append((DENY, "Auto-Merge über die Cloud-Route ist gesperrt. Erst Prüfurteil und "
+                                      "grünes Gate abwarten, dann mergen."))
             elif kind == "push-main":
                 results.append((DENY, f"Direkter Push auf {main_branch} ist gesperrt. "
                                       "Weg über PR und Merge."))

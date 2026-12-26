@@ -297,13 +297,13 @@ class GuardedRunTest(GuardCase):
                 usage.log(self.repo, "lauf_start", "codex", "pruefen", usage.lib.parse_quota(""))
                 reset.start()
                 self.assertTrue(waiting.wait(10), "reset nimmt die Sperre nicht")
-                self.assertFalse(self.fake.called("issue", "comment"))
+                self.assertFalse(self.fake.written("/issues/3/comments"))
                 self.assertEqual(resets(), [])
                 usage.log(self.repo, "lauf_ende", "codex", "pruefen", usage.lib.parse_quota(""),
                           extra={"auftrag": "#3", "punkte": 7})
             reset.join(20)
         self.assertEqual(codes, [0])
-        self.assertTrue(self.fake.called("issue", "comment"))
+        self.assertTrue(self.fake.written("/issues/3/comments"))
         self.assertEqual(len(resets()), 1)
         self.assertEqual(usage.spent_points(self.repo, "#3"), 0)
 

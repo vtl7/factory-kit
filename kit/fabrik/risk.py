@@ -106,12 +106,8 @@ def changed_paths(root, base, head="HEAD"):
     return [line for line in out.splitlines() if line.strip()]
 
 
-def set_stage_label(number, stage, labels, cwd=None, kind="pr"):
-    remove = [s for s in lib.STAGES if s != stage and s in labels]
-    args = [kind, "edit", str(number), "--add-label", stage]
-    for label in remove:
-        args += ["--remove-label", label]
-    lib.gh(args, cwd=cwd)
+def set_stage_label(number, stage, labels, cwd=None):
+    lib.change_labels(number, [stage], [s for s in lib.STAGES if s != stage and s in labels], cwd=cwd)
 
 
 def label_pr(number, config, root, base=None):
@@ -121,7 +117,7 @@ def label_pr(number, config, root, base=None):
     set_stage_label(number, result["stage"], info["labels"], cwd=root)
     for issue in lib.referenced_issues(info["body"]):
         names = lib.issue_data(issue, cwd=root)["labels"]
-        set_stage_label(issue, result["stage"], names, cwd=root, kind="issue")
+        set_stage_label(issue, result["stage"], names, cwd=root)
     return result
 
 

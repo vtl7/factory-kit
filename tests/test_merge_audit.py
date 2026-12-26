@@ -80,12 +80,12 @@ class AuditTest(RepoCase):
         fake = (FakeGh().on(["api"], [{"number": 8, "merge_commit_sha": side, "head": {"ref": "x"},
                                        "user": {}}])
                 .pull(pr_json(number=8, sha=HEAD, comments=[verdict_comment("APPROVE", HEAD)]))
-                .on(["issue", "create"], "https://github.com/o/r/issues/5\n"))
+                .write("POST /issues$", {"number": 5, "html_url": "https://github.com/o/r/issues/5"}))
         with mock.patch.object(lib, "_run_impl", fake), \
                 mock.patch.dict("os.environ", {"CLAUDE_PROJECT_DIR": str(self.repo)}):
             code = merge_audit.main(["--sha", side, "--before", self.sha])
         self.assertEqual(code, 1)
-        self.assertIn(lib.LABEL_INCIDENT, fake.called("issue", "create")[0])
+        self.assertEqual(fake.written("POST /issues$")[0]["labels"], [lib.LABEL_INCIDENT])
 
     def test_main_reports_early_bad_commit_in_multi_commit_push(self):
         before = git(self.repo, "rev-parse", "HEAD~1").strip()
@@ -112,23 +112,32 @@ class AuditTest(RepoCase):
         bare = self.tmp / "origin.git"
         git(self.tmp, "init", "-q", "--bare", str(bare))
         git(self.repo, "remote", "add", "origin", str(bare))
-        fake = (FakeGh().on(["issue", "create"], "https://github.com/o/r/issues/42\n")
-                .on(["pr", "create"], "https://github.com/o/r/pull/43\n"))
+        fake = (FakeGh().pull(pr_json()).write("POST /issues$", {"number": 42, "html_url": "https://github.com/o/r/issues/42"})
+                .write("POST /pulls$", {"number": 43, "html_url": "https://github.com/o/r/pull/43"}))
         with mock.patch.object(lib, "_run_impl", fake):
             issue, pr_url = merge_audit.open_incident(self.repo, self.sha, "PR #7 ohne Urteil", 7)
         self.assertEqual((issue, pr_url), ("42", "https://github.com/o/r/pull/43"))
-        self.assertIn(lib.LABEL_INCIDENT, fake.called("issue", "create")[0])
+        self.assertEqual(fake.written("POST /issues$")[0]["labels"], [lib.LABEL_INCIDENT])
         branch = f"{merge_audit.REVERT_PREFIX}{self.sha[:7]}"
         self.assertIn(branch, git(bare, "branch"))
         self.assertFalse((self.repo / "src/a.py").exists())  # reverted on the branch
-        self.assertIn("Refs #42", fake.called("pr", "create")[0][-1])
+        opened = fake.written("POST /pulls$")[0]
+        self.assertEqual((opened["head"], opened["base"]), (branch, "main"))
+        self.assertIn("Refs #42", opened["body"])
+        self.assertIn("pull/43", fake.written("POST /issues/42/comments")[0]["body"])
 
     def test_incident_without_revert_pr_leaves_instructions(self):
-        fake = FakeGh().on(["issue", "create"], "https://github.com/o/r/issues/42\n")
+        fake = FakeGh().write("POST /issues$", {"number": 42, "html_url": "https://github.com/o/r/issues/42"})
         with mock.patch.object(lib, "_run_impl", fake):  # no origin remote: push fails
             issue, pr_url = merge_audit.open_incident(self.repo, self.sha, "x", 7)
         self.assertIsNone(pr_url)
-        self.assertIn("git revert", fake.called("issue", "comment")[0][-1])
+        self.assertIn("git revert", fake.written("POST /issues/42/comments")[0]["body"])
+
+    def test_incident_is_reported_even_if_its_label_is_refused(self):
+        fake = FakeGh().write("POST /issues$", lambda data, _: (1, "", "HTTP 422") if data["labels"] else
+                              {"number": 5, "html_url": "https://github.com/o/r/issues/5"})
+        with mock.patch.object(lib, "_run_impl", fake):
+            self.assertEqual(merge_audit.report_gap(self.repo, "e" * 40, self.sha), "https://github.com/o/r/issues/5")
 
 
 if __name__ == "__main__":

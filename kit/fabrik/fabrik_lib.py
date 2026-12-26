@@ -483,7 +483,7 @@ def gh_json(args, cwd=None):
     return json.loads(out) if out.strip() else None
 
 
-# Gelesen wird über REST. In Cloud-Sitzungen ist GraphQL gesperrt, das 'gh issue' und 'gh pr' brauchen.
+# Gelesen und geschrieben wird über REST. In Cloud-Sitzungen ist GraphQL gesperrt, das 'gh issue' und 'gh pr' brauchen.
 
 def _repo_args(repo):
     """(gh options, OWNER/REPO) for [HOST/]OWNER/REPO. Without a repo gh fills in the one of the folder."""
@@ -513,6 +513,37 @@ def rest_list(path, repo=None, key=None, cwd=None):
     if len(entries) < total:
         raise FabrikError(f"Liste {path} ist unvollständig ({len(entries)} von {total}).")
     return entries
+
+
+def rest_write(method, path, data=None, cwd=None):
+    """Send data as JSON over stdin, so that gh interprets nothing in the texts."""
+    args = ["api", "--method", method] + (["--input", "-"] if data is not None else [])
+    out = gh([*args, "repos/{owner}/{repo}" + path], cwd=cwd, input_text=None if data is None else json.dumps(data))
+    return json.loads(out) if out.strip() else None
+
+
+def add_comment(number, body, cwd=None):
+    """Comment on an issue or PR. At GitHub both share one series of numbers."""
+    rest_write("POST", f"/issues/{number}/comments", {"body": body}, cwd=cwd)
+
+
+def change_labels(number, add=(), remove=(), cwd=None):
+    """Change labels of an issue or PR. A label the repo does not have is an error, nothing is added then."""
+    for label in add:
+        try:
+            rest(f"/labels/{quote(label, safe='')}", cwd=cwd)
+        except FabrikError as exc:
+            if "HTTP 404" in str(exc):  # beim Setzen legte GitHub es sonst stillschweigend an
+                raise FabrikError(f"Label {label} fehlt im Repo. 'fabrik init' legt es an.")
+            raise
+    if add:
+        rest_write("POST", f"/issues/{number}/labels", {"labels": list(add)}, cwd=cwd)
+    for label in remove:
+        try:
+            rest_write("DELETE", f"/issues/{number}/labels/{quote(label, safe='')}", cwd=cwd)
+        except FabrikError as exc:
+            if "Label does not exist" not in str(exc):
+                raise
 
 
 def git(args, cwd=None, input_text=None):

@@ -35,7 +35,8 @@ case "$*" in
     else
       echo '[[]]'
     fi ;;
-  'issue comment 3 --body '*) printf '%s' "$5" > "$TEST_MARKER" ;;
+  'api --method POST --input - repos/{owner}/{repo}/issues/3/comments')
+    python3 -c 'import json, sys; open(sys.argv[1], "w").write(json.load(sys.stdin)["body"])' "$TEST_MARKER" ;;
   *) exit 1 ;;
 esac
 """)

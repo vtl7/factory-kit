@@ -10,6 +10,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
+from urllib.parse import unquote
 
 ROOT = Path(__file__).resolve().parent.parent
 KIT_SCRIPTS = ROOT / "kit" / "fabrik"
@@ -82,8 +83,7 @@ class RepoCase(unittest.TestCase):
         return git(self.repo, "rev-parse", "HEAD").strip()
 
 
-GRAPHQL = [["pr", "view"], ["pr", "diff"], ["pr", "checks"], ["pr", "list"], ["issue", "view"], ["issue", "list"],
-           ["repo", "view"], ["api", "graphql"]]
+GRAPHQL = ("pr", "issue", "label", "repo")
 PAGE = 100
 
 
@@ -91,14 +91,18 @@ class FakeGh:
     """Replaces fabrik_lib._run_impl: answers gh calls, passes everything else through.
 
     pull() and issue() describe the state at GitHub, in the shape of pr_json(). Reads over REST are
-    answered from it, page by page. Reading commands that need GraphQL fail as in a cloud session,
-    unless a test answers them with on().
+    answered from it, page by page. Writes over REST succeed and are kept in writes; write() sets
+    another answer. Commands that need GraphQL fail as in a cloud session, unless a test answers
+    them with on().
     """
 
     def __init__(self):
         self.calls = []
         self.handlers = []
         self.state = {}
+        self.writes = []  # (METHOD /path, data)
+        self.writers = []
+        self.missing_labels = set()
         self.real = lib._run_impl
 
     def on(self, prefix, result):
@@ -121,6 +125,25 @@ class FakeGh:
         self.state["diff"] = data
         return self
 
+    def write(self, pattern, result):
+        """Answer to writes whose 'METHOD /path' matches: data, or callable(data, number) -> data or (code, out, err)."""
+        self.writers.append((pattern, result))
+        return self
+
+    def written(self, pattern=""):
+        """Data of all writes whose 'METHOD /path' matches."""
+        return [data for path, data in self.writes if re.search(pattern, path)]
+
+    def labelled(self, number):
+        """Label changes at an issue or PR in order: ("+", name) and ("-", name)."""
+        changes = []
+        for path, data in self.writes:
+            if path == f"POST /issues/{number}/labels":
+                changes += [("+", name) for name in data["labels"]]
+            elif path.startswith(f"DELETE /issues/{number}/labels/"):
+                changes.append(("-", unquote(path.rsplit("/", 1)[1])))
+        return changes
+
     def __call__(self, args, cwd=None, input_text=None, timeout=None):
         if args[0] != "gh":
             return self.real(args, cwd=cwd, input_text=input_text, timeout=timeout)
@@ -129,13 +152,16 @@ class FakeGh:
         answer = self._rest(rest)
         if answer is not None:
             return answer
+        writing = rest[0] == "api" and "--method" in rest
         for prefix, result in reversed(self.handlers):
-            if rest[: len(prefix)] == prefix:
+            if rest[: len(prefix)] == prefix and not (writing and prefix == ["api"]):
                 if callable(result):
                     return result(rest)
                 out = result if isinstance(result, str) else json.dumps(result)
                 return 0, out, ""
-        if rest[:2] in GRAPHQL:
+        if writing:
+            return self._write(rest, input_text)
+        if rest[0] in GRAPHQL or rest[:2] == ["api", "graphql"]:
             return 1, "", "HTTP 403: GitHub GraphQL is not available from Claude Code sessions"
         return 0, "", ""
 
@@ -146,7 +172,27 @@ class FakeGh:
         """Paths read over REST that match the pattern."""
         return [c[-1] for c in self.calls if c[0] == "api" and re.search(pattern, c[-1])]
 
+    def _write(self, args, input_text):
+        address = next(arg for arg in args if arg.startswith("repos/"))
+        path = f"{args[args.index('--method') + 1]} /{address.split('/', 3)[3]}"
+        data = (json.loads(input_text) if "--input" in args else
+                dict(args[n + 1].split("=", 1) for n, arg in enumerate(args) if arg == "-f"))
+        self.writes.append((path, data))
+        number = re.search(r"/(?:issues|pulls)/(\d+)", path)
+        for pattern, result in reversed(self.writers):
+            if re.search(pattern, path):
+                answer = result(data, int(number[1]) if number else None) if callable(result) else result
+                return answer if isinstance(answer, tuple) else (0, json.dumps(answer or {}), "")
+        return 0, json.dumps({"number": 1, "html_url": "https://github.com/o/r/issues/1"}), ""
+
     def _rest(self, args):
+        label = re.fullmatch(r"repos/[^/]+/[^/]+/labels/([^/?]+)", args[-1])
+        if label and "--method" not in args:
+            name = unquote(label[1])
+            return ((1, "", "gh: Not Found (HTTP 404)") if name in self.missing_labels
+                    else (0, json.dumps({"name": name}), ""))
+        if args[-1] == "repos/{owner}/{repo}" and "pull" in self.state:
+            return 0, json.dumps({"default_branch": _get(self.state["pull"])["baseRefName"]}), ""
         match = re.fullmatch(r"repos/([^/]+/[^/]+)/(pulls|issues|commits|compare)([/?].*)", args[-1])
         if args[0] != "api" or "--method" in args or "-X" in args or not match:
             return None
