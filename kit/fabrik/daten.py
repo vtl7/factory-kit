@@ -6,6 +6,7 @@
 
   daten.py einrichten --repo <konto>/<name> [--kennung NAME]
   daten.py senden
+  daten.py sammeln
   daten.py status
 
 Aufbau und Format des Daten-Repos beschreibt docs/datensammlung.md im Kit.
@@ -31,10 +32,13 @@ if __name__ == "__main__":
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import events  # noqa: E402
 import fabrik_lib as lib  # noqa: E402
+import snapshots  # noqa: E402
 import usage  # noqa: E402
 
 AUTO_LIMIT_S = 30
 MANUAL_LIMIT_S = 300
+COMMENT_CHARS = 60_000  # GitHub erlaubt 65.536 Zeichen je Kommentar
+COLLECT_LIMIT_S = 1800
 PUSH_ATTEMPTS = 4
 REPO = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+")
 # Wird Ordnername im Daten-Repo und Schlüssel in projekte.yml, deshalb enger als events.IDENTIFIER.
@@ -66,7 +70,18 @@ def schema_text():
             "Angelegt vom Fabrik-Kit. Eine Zeile JSON je Ereignis, nur mit diesen Feldern:\n\n"
             f"- Felder: {names(events.FIELDS)}\n- Pflicht: {names(events.REQUIRED)}\n"
             f"- `ereignis`: {names(events.EVENTS)}\n- `rolle`: {names(events.ROLES)}\n"
-            f"- `ergebnis`: {names(events.RESULTS)}\n- `zaehler`: {names(events.COUNTERS)}\n")
+            f"- `ergebnis`: {names(events.RESULTS)}\n- `zaehler`: {names(events.COUNTERS)}\n"
+            + snapshots.schema_text())
+
+
+def run_before(deadline, args, cwd=None, input_text=None):
+    left = deadline - time.monotonic()
+    try:
+        if left > 0:
+            return lib.run(args, cwd=cwd, input_text=input_text, timeout=left)
+    except subprocess.TimeoutExpired:
+        pass
+    raise lib.FabrikError("Zeitlimit beim Zugriff auf GitHub erreicht.")
 
 
 class Store:
@@ -79,13 +94,7 @@ class Store:
         self.deadline = time.monotonic() + limit
 
     def _run(self, args, cwd=None):
-        left = self.deadline - time.monotonic()
-        try:
-            if left > 0:
-                return lib.run(args, cwd=cwd, timeout=left)
-        except subprocess.TimeoutExpired:
-            pass
-        raise lib.FabrikError("Zeitlimit beim Zugriff auf das Daten-Repo erreicht.")
+        return run_before(self.deadline, args, cwd)
 
     def git(self, *args, check=True):
         name, mail = IDENTITY
@@ -294,8 +303,8 @@ def _snapshot(path):
         return path.read_bytes() if path.is_file() else b""
 
 
-def _drop(path, content, rejected):
-    """Remove what was sent from the buffer. Lines added meanwhile stay."""
+def _drop(path, content, rejected, left=b""):
+    """Remove what was sent from the buffer. Lines added meanwhile stay, and so does what is left."""
     with usage.locked_log():
         current = path.read_bytes()
         if not current.startswith(content):
@@ -304,7 +313,7 @@ def _drop(path, content, rejected):
             with (path.parent / "abgelehnt.jsonl").open("ab") as stream:
                 stream.write(b"".join(line + b"\n" for line in rejected))
         staged = path.with_suffix(".neu")
-        staged.write_bytes(current[len(content):])
+        staged.write_bytes(left + current[len(content):])
         staged.replace(path)
 
 
@@ -370,10 +379,99 @@ def send(limit=MANUAL_LIMIT_S, wait=True):
                 "abgelehnt": sum(len(rejected) for _, rejected in taken.values())}
 
 
+# --- Comment from the cloud ---------------------------------------------------------
+# Eine Cloud-Sitzung erreicht nur ihr eigenes Repo, und dort nur die REST-Schnittstelle von GitHub.
+# 'gh issue' und 'gh repo view' brauchen GraphQL und scheitern dort, deshalb hier nur 'gh api'.
+
+def in_cloud():
+    return os.environ.get("CLAUDE_CODE_REMOTE") == "true"
+
+
+def _cloud_source(base):
+    """Random identifier of this session, kept next to the buffer."""
+    path = base / "cloud-quelle"
+    if not path.is_file():
+        path.write_text(secrets.token_hex(6), encoding="utf-8")
+    return path.read_text(encoding="utf-8")
+
+
+def _comment_bodies(source, batch):
+    """One or more comments, each below the size limit of GitHub."""
+    def body(part):
+        marker = lib.format_marker(lib.BUFFER_MARK, {"schema": events.SCHEMA, "quelle": source, "ereignisse": part})
+        return (f"{marker}\nZählwerte aus einer Cloud-Sitzung für die Datensammlung, {len(part)} Ereignisse. "
+                "Nur Zahlen und Kennungen, stehen unsichtbar in diesem Kommentar.")
+    whole = body(batch)
+    if len(whole) <= COMMENT_CHARS or len(batch) == 1:
+        return [whole]
+    half = len(batch) // 2
+    return _comment_bodies(source, batch[:half]) + _comment_bodies(source, batch[half:])
+
+
+def comment(root, limit=AUTO_LIMIT_S):
+    """Attach the buffer to the issue or PR of the job. Without permission it is thrown away."""
+    base, name = usage.log_path().parent, usage.repository_name(root)
+    path = events.buffer_path(base, name)
+    deadline = time.monotonic() + limit
+    with store_lock(False) as free:
+        content = _snapshot(path) if free else b""
+        if not content:
+            return
+        if not events.switched_on(lib.load_config(root), "cloud_kommentare"):
+            _drop(path, content, [])
+            return
+        # Hinter dem Proxy der Cloud kann die Adresse des Repos weitere Teile vor <konto>/<name> haben.
+        repo = "/".join(name.split("/")[-2:])
+        if not REPO.fullmatch(repo):
+            raise lib.FabrikError("Das Repo dieses Projekts lässt sich nicht bestimmen.")
+        code, out, _ = run_before(deadline, ["gh", "api", f"repos/{repo}"])
+        visibility = json.loads(out).get("visibility") if code == 0 else None
+        if not isinstance(visibility, str):
+            raise lib.FabrikError("Es lässt sich nicht feststellen, ob das Projekt-Repo privat ist.")
+        if visibility != "private":
+            _drop(path, content, [])
+            print("Hinweis: Das Projekt-Repo ist nicht privat. Gepufferte Ereignisse verworfen.", file=sys.stderr)
+            return
+        targets, rejected, homeless = {}, [], 0
+        for line in content.split(b"\n"):
+            if not line.strip():
+                continue
+            try:
+                event = json.loads(line)
+                events.check(event)
+            except (ValueError, RecursionError, lib.FabrikError):
+                rejected.append(line)
+                continue
+            number = event.get("issue") or event.get("pr")
+            if number:
+                targets.setdefault(number, []).append(event)
+            else:
+                homeless += 1
+        source, left = _cloud_source(base), []
+        for number, batch in targets.items():
+            try:
+                for body in _comment_bodies(source, batch):
+                    code, _, _ = run_before(
+                        deadline, ["gh", "api", "--method", "POST", f"repos/{repo}/issues/{number}/comments", "--input", "-"],
+                        input_text=json.dumps({"body": body}))
+                    if code != 0:
+                        raise lib.FabrikError("Kommentar abgelehnt.")
+            except lib.FabrikError:
+                left += batch  # schon angehängte Teile erkennt 'sammeln' als Doppel
+        _drop(path, content, rejected, "".join(json.dumps(event, ensure_ascii=False) + "\n" for event in left).encode())
+        for count, text in ((homeless, "ohne Issue und PR verworfen"), (len(rejected), "vom Formatprüfer abgelehnt"),
+                            (len(left), "nicht angehängt, sie bleiben im Puffer")):
+            if count:
+                print(f"Hinweis: {count} Ereignisse {text}.", file=sys.stderr)
+
+
 def send_quietly(root):
     """Send after a build or review. Never raises and stays silent without a data repo."""
     try:
-        if config_file().is_file() and events.enabled(root):
+        if in_cloud():
+            if events.enabled(root):
+                comment(root)
+        elif config_file().is_file() and events.enabled(root):
             send(AUTO_LIMIT_S, wait=False)
     except Exception as exc:
         print(f"Warnung: Ereignisse nicht gesendet, sie bleiben im Puffer: {exc}", file=sys.stderr)
@@ -399,6 +497,48 @@ def sent_keys(repo):
     with store_lock(True):
         return {key for project, entry in store.projects().items() if entry["repo"] == repo
                 for key in store.sent_keys(project)}
+
+
+# --- Collect from GitHub ------------------------------------------------------------
+
+def collect():
+    """Write a snapshot per project. Returns {project: (issues, prs), None if switched off, or an error}."""
+    settings = load_settings()
+    if settings is None:
+        raise lib.FabrikError("Kein Daten-Repo eingerichtet. Erst 'fabrik daten einrichten' ausführen.")
+    with store_lock(True):
+        store = Store(settings[0], COLLECT_LIMIT_S)
+        results = {}
+
+        def change():
+            # Ein neuer Versuch liest erneut: Der andere Rechner kann denselben Zeitraum gesammelt haben.
+            results.clear()
+            for project, entry in store.projects().items():
+                try:
+                    results[project] = snapshots.collect(
+                        store._run, store.clone / "github" / project, project, entry["repo"])
+                except (lib.FabrikError, OSError, ValueError, KeyError, TypeError) as exc:
+                    results[project] = exc
+            if any(isinstance(result, tuple) for result in results.values()):
+                (store.clone / "schema.md").write_text(schema_text(), encoding="utf-8")
+
+        store.publish(change, "Abzüge aus GitHub")
+        return results
+
+
+def print_collected(results):
+    for project, result in results.items():
+        if result is None:
+            print(f"{project}: übersprungen (daten: aus).")
+        elif isinstance(result, tuple):
+            print(f"{project}: {result[0]} Issues und {result[1]} PRs neu oder geändert.")
+        elif isinstance(result, lib.FabrikError):
+            print(f"{project}: NICHT gesammelt. {result}")
+        else:
+            print(f"{project}: NICHT gesammelt. Unerwartete Antwort von GitHub ({type(result).__name__}).")
+    if not results:
+        print("Keine Projekte eingetragen. 'fabrik init' trägt Projekte ein.")
+    return 1 if any(isinstance(result, Exception) for result in results.values()) else 0
 
 
 # --- Status and commands ------------------------------------------------------------
@@ -447,6 +587,7 @@ def add_commands(parser):
     p.add_argument("--repo", required=True, metavar="KONTO/NAME")
     p.add_argument("--kennung", help="Kennung für das Projekt im aktuellen Ordner")
     commands.add_parser("senden", help="Puffer ins Daten-Repo schieben")
+    commands.add_parser("sammeln", help="Abzüge aus GitHub für alle eingetragenen Projekte")
     commands.add_parser("status", help="Ziel, Puffer, letzter Versand und Projekte")
 
 
@@ -455,6 +596,8 @@ def execute(args):
         return set_up(args.repo, args.kennung)
     if args.daten_cmd == "status":
         return status()
+    if args.daten_cmd == "sammeln":
+        return print_collected(collect())
     result = send()
     if result is None:
         print("Der Puffer ist leer.")

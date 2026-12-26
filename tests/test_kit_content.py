@@ -66,6 +66,10 @@ class SkillTest(unittest.TestCase):
         order = [acceptance.index(part) for part in ("nie Rohausgaben", "## Ausliefern", "## Einordnen", "## Abschluss")]
         self.assertEqual(order, sorted(order))
 
+    def test_interventions_are_recorded_at_the_issue(self):
+        text = (KIT / "skills/auftrag/SKILL.md").read_text(encoding="utf-8")
+        self.assertIn('gh issue comment N --body "Eingriff:', text)
+
     def test_skills_never_close_issues_on_merge(self):
         bauen = (KIT / "skills" / "bauen" / "SKILL.md").read_text(encoding="utf-8")
         self.assertIn("`Refs #N`, nie `Closes`", bauen)

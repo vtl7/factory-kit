@@ -1545,6 +1545,12 @@ class ClaudeOnlyTest(ReviewCase):
         self.assertEqual(code, 0, prompt)
         self.assertIn(limits, prompt)
 
+    def test_buffer_comments_stay_out_of_prompt_and_rounds(self):
+        buffer = lib.format_marker(lib.BUFFER_MARK, {"schema": 1, "quelle": "a" * 12, "ereignisse": [{"issue": 3}]})
+        self.assertEqual(review.prompt_comments([f"{buffer}\nZählwerte", "Hinweis"], 1000), "Hinweis")
+        verdict = verdict_comment("CHANGES")
+        self.assertEqual(lib.rounds_used([buffer, verdict, buffer]), lib.rounds_used([verdict]))
+
     def test_comments_at_exact_limit_and_marker_filter(self):
         self.pr_body = "p" * 3000
         self.pr_comments = ["a" * 996, "b" * 2000, verdict_comment("CHANGES", "früher"), "c" * 2000]

@@ -1,6 +1,6 @@
 # Datensammlung und Dashboard – Konzept
 
-Stand 25. Dezember 2026. Das Konzept ist abgeschlossen, gebaut sind davon die Scheiben 1 und 2. Jede [Scheibe](#scheiben) braucht vor dem Bau ein Auftragsblatt. Bei Widerspruch gilt [`KONZEPT.md`](../KONZEPT.md).
+Stand 26. Dezember 2026. Das Konzept ist abgeschlossen, gebaut sind davon die Scheiben 1 und 2 und von Scheibe 3 die Abzüge aus GitHub und das Schreiben der Kommentare aus Cloud-Sitzungen. Jede [Scheibe](#scheiben) braucht vor dem Bau ein Auftragsblatt. Bei Widerspruch gilt [`KONZEPT.md`](../KONZEPT.md).
 
 ## Ziel
 
@@ -66,7 +66,7 @@ Daten-Repo + GitHub ── fabrik dashboard ──▶ Lagebild und Auswertung, l
 
 Gesendet wird am Ende jedes Bau- und Prüfschritts. Klappt das nicht, bleibt das Ereignis im Puffer und geht beim nächsten Mal mit. So funktioniert die Sammlung lokal und in geplanten Aufgaben.
 
-**Cloud-Sitzungen** schreiben nicht direkt ins Daten-Repo. Am Ende einer Cloud-Sitzung hängt das Kit den Puffer als Kommentar mit festem Präfix ans Issue des Auftrags, nur mit Zählwerten. Freitext lehnt der Formatprüfer ab. `fabrik daten sammeln` holt diese Kommentare ab und überträgt sie ins Daten-Repo. `sammeln` übernimmt nur Puffer-Kommentare und Urteile von Konten mit Schreibrecht am Repo, nach derselben Regel wie die Prüfung. Ist das Projekt-Repo öffentlich, entfällt der Kommentar: Der Puffer wird verworfen, und es zählen nur die Daten, die ohnehin bei GitHub liegen. Direktes Schreiben aus der Cloud ins Daten-Repo ist eine spätere Erweiterung.
+**Cloud-Sitzungen** schreiben nicht direkt ins Daten-Repo. Am Ende jedes Bau- und Prüfschritts hängt das Kit dort den Puffer als Kommentar mit dem Marker `fabrik-puffer` ans Issue des Auftrags, ohne Issue an den PR, nur mit Zählwerten. Ereignisse ohne beides werden verworfen und gezählt gemeldet. Erlaubt wird das je Projekt mit `cloud_kommentare: an` in `.fabrik/fabrik.yml`, ab Werk ist es aus: Eine Cloud-Sitzung kennt die Einstellungen des Rechners nicht. Ohne Erlaubnis wird der Puffer verworfen. Schlägt der Kommentar fehl, bleibt er stehen. Freitext lehnt der Formatprüfer ab. `fabrik daten sammeln` holt diese Kommentare ab und überträgt sie ins Daten-Repo. `sammeln` übernimmt nur Puffer-Kommentare und Urteile von Konten mit Schreibrecht am Repo, nach derselben Regel wie die Prüfung. Ist das Projekt-Repo nicht privat, entfällt der Kommentar: Der Puffer wird verworfen, und es zählen nur die Daten, die ohnehin bei GitHub liegen. Direktes Schreiben aus der Cloud ins Daten-Repo ist eine spätere Erweiterung.
 
 ### Das Daten-Repo
 
@@ -101,6 +101,18 @@ Eine Zeile JSON je Ereignis. Erlaubt sind nur diese Felder, Text nur als Kennung
 
 Zahlen liegen zwischen 0 und 2^53 − 1. Pflicht sind `schema`, `zeit` und `ereignis`. `projekt` fehlt im Puffer und wird erst beim Senden eingesetzt. Kennungen haben höchstens 64 Zeichen und weder Leerzeichen noch Schrägstrich. Ein Modellname mit Schrägstrich wird deshalb weggelassen.
 
+#### Abzüge aus GitHub
+
+Eine JSON-Datei je Projekt und Tag (UTC) mit `schema`, `projekt`, `stand`, `issues` und `prs`. Der erste Abzug enthält alles, spätere nur, was sich seither geändert hat. Je Nummer gilt der jüngste Eintrag. Ein zweiter Aufruf am selben Tag ergänzt die Datei. Leere Felder fehlen.
+
+| Eintrag | Felder |
+| --- | --- |
+| Issue | `nummer`, `angelegt`, `geschlossen`, `groesse` (S, M, L aus dem Blatt), `stufe` (T0 bis T3), `labels` (nur Labels des Kits), `eingriffe` (Zeitpunkte) |
+| PR | `nummer`, `issues` (verknüpfte Nummern), `angelegt`, `gemergt`, `geschlossen`, `stufe`, `gebaut_von`, `urteile`, `revert`, `revert_von` (Nummer des zurückgenommenen PR, soweit feststellbar) |
+| Urteil | `urteil`, `pruefer`, `runde`, `scheibe`, `stufe` (`standard` oder `tief`), `zeit` |
+
+Titel, Texte, Kommentare, Branch-Namen, Kontonamen und eigene Labels eines Projekts werden nie übernommen, der Prüfer lehnt unbekannte Felder ab. `gebaut_von` und `pruefer` sind Kennungen ohne Leerzeichen. Urteile und Eingriffe zählen nur von Konten mit Schreibrecht. Prüfurteile stehen nur hier und nicht zusätzlich als Ereignis.
+
 #### Ergebnisse
 
 | Ereignis | Erlaubte Werte |
@@ -120,7 +132,7 @@ Ein neuer Befehl `fabrik daten` im Kit, dazu `.claude/fabrik/daten.py` in jedem 
 | `fabrik daten einrichten --repo <konto>/<name>` | Daten-Repo anlegen oder prüfen (muss privat sein), Eintrag in `~/.config/fabrik/daten.yml`, Projekt im aktuellen Ordner eintragen |
 | `fabrik daten status` | Was gesammelt wird, wohin, Größe des Puffers, letzter Versand, eingetragene Projekte |
 | `fabrik daten senden` | Puffer ins Daten-Repo schieben |
-| `fabrik daten sammeln` | Abzüge aus GitHub für alle eingetragenen Projekte |
+| `fabrik daten sammeln` | Abzüge aus GitHub für alle eingetragenen Projekte. Projekte mit `daten: aus` im Hauptzweig werden übersprungen, nicht erreichbare gemeldet (Exitcode 1) |
 | `fabrik dashboard` | Lagebild und Auswertung über alle Projekte, siehe unten |
 
 `fabrik init` trägt das Projekt in `projekte.yml` ein, sobald ein Daten-Repo eingerichtet ist, außer bei `daten: aus` oder `--no-github`. Die Kennung ist der Repo-Name ohne Konto. Ist sie vergeben, bricht der Eintrag ab, und `--kennung` wählt eine andere.
@@ -152,7 +164,7 @@ Quelle sind die Issues und PRs bei GitHub, gelesen mit `gh`, und der jüngste Ko
 
 1. **Ereignisformat und Puffer:** Prüfer für das Format, `usage.py` schreibt in den Puffer, das bestehende `usage.jsonl` wird übernommen. Gebaut.
 2. **Daten-Repo:** `einrichten`, `senden`, `status`, Eintrag durch `fabrik init`, Sperre bei öffentlichem Repo. Gebaut.
-3. **GitHub-Abzüge:** `sammeln` für Urteile, Issues, PRs, Reverts, Eingriffe und die Puffer-Kommentare aus Cloud-Sitzungen.
+3. **GitHub-Abzüge:** `sammeln` für Urteile, Issues, PRs, Reverts, Eingriffe und die Puffer-Kommentare aus Cloud-Sitzungen. Gebaut sind die Abzüge und das Schreiben der Kommentare, das Abholen folgt.
 4. **Dashboard:** Lagebild über alle Projekte, dann Auswertung mit den Kennzahlen für die Entscheidungen 1 und 2 und der Reibungsliste.
 5. **Sitzungszählwerte:** Zählwerte aus den Verläufen von Claude und Partner, verknüpft mit PR und Issue.
 
@@ -160,6 +172,7 @@ Später: Modell als Richter für auffällige Aufträge, ein fester Satz von Wied
 
 ## Grenzen
 
+- In Cloud-Sitzungen lässt GitHub laut Anthropic nur die REST-Schnittstelle zu. Der Kommentar läuft deshalb über `gh api`. Bau und Prüfung nutzen `gh issue` und `gh pr`, die GraphQL brauchen. Solange das so ist, entstehen in der Cloud kaum Ereignisse zu Aufträgen.
 - Endet eine Cloud-Sitzung, ohne ihren Puffer als Kommentar abzulegen, gehen dessen Ereignisse verloren. Bei öffentlichen Projekt-Repos zählen aus der Cloud nur die Daten bei GitHub.
 - Die Kommentare mit dem Puffer stehen am Issue, bis `sammeln` sie überträgt. Sie enthalten nur Zählwerte und Kennungen, sind für alle mit Lesezugriff auf das private Projekt-Repo aber sichtbar.
 - `daten: aus` stoppt neue Ereignisse. Was vorher im Puffer eines eingetragenen Projekts lag, kann ein anderes Projekt auf demselben Rechner noch mitsenden.
