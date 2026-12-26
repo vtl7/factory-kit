@@ -39,7 +39,7 @@ def find_problem(root, sha):
     author = str((merged[0].get("user") or {}).get("login", ""))
     if head_ref.startswith(REVERT_PREFIX) and author == BOT_LOGIN:
         return None, number  # revert PR opened by this audit
-    info = lib.pr_info(number, cwd=root, fields="number,headRefOid,comments")
+    info = lib.pr_info(number, cwd=root, parts=("comments",))
     verdict = lib.final_verdict_for(info["comments"], info["head_sha"])
     if not verdict:
         return f"PR #{number} wurde ohne Prüfurteil für den gesamten Stand seines letzten Commits gemergt.", number

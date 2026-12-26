@@ -32,7 +32,7 @@ case "$1 $2" in
       *) echo "own/probe";;
     esac;;
   "repo clone") exec git clone -q "$FAKE_REMOTE" "$4";;
-  "issue view") echo '{"title":"Ein Auftrag","body":"Ziel"}';;
+  "api "*/issues/3) echo '{"title":"Ein Auftrag","body":"Ziel"}';;
 esac
 """
 

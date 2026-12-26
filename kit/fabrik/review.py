@@ -37,6 +37,7 @@ import time
 from contextlib import contextmanager
 from functools import cached_property
 from pathlib import Path
+from urllib.parse import quote
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import codex_guard  # noqa: E402
@@ -188,25 +189,16 @@ def diff_base(info):
 
 
 def pr_revision(root, pr):
-    data = lib.gh_json(["pr", "view", str(pr), "--json", "headRefOid,commits"], cwd=root)
-    if not isinstance(data, dict) or not isinstance(data.get("commits"), list):
-        raise lib.FabrikError("Commitliste des PR fehlt.")
-    head = data["headRefOid"]
-    commits = data["commits"]
-    if len(commits) == 100 and commits[-1].get("oid") != head:
-        # gh pr view liefert nur die ersten 100 Commits.
-        query = """query($owner: String!, $repo: String!, $pr: Int!, $endCursor: String) {
-          repository(owner: $owner, name: $repo) {
-            pullRequest(number: $pr) { commits(first: 100, after: $endCursor) {
-              nodes { commit { oid messageHeadline messageBody } }
-              pageInfo { hasNextPage endCursor }
-            } }
-          }
-        }"""
-        pages = lib.gh_json(["api", "graphql", "--paginate", "--slurp", "-f", f"query={query}",
-                             "-F", "owner={owner}", "-F", "repo={repo}", "-F", f"pr={pr}"], cwd=root)
-        commits = [node["commit"] for page in pages
-                   for node in page["data"]["repository"]["pullRequest"]["commits"]["nodes"]]
+    """(head, commits) of the PR, oldest commit first."""
+    data = lib.pull(pr, cwd=root)
+    head, repo = data["head"]["sha"], lib.repo_of(data.get("html_url"))
+    commits = lib.rest_list(f"/pulls/{data['number']}/commits", repo, cwd=root)
+    if len(commits) < data["commits"]:
+        # Die Commitliste eines PR endet bei 250, der Vergleich mit dem Basiszweig nicht.
+        commits = lib.rest_list(f"/compare/{quote(data['base']['ref'], safe='')}...{head}", repo, "commits", cwd=root)
+    commits = [{"oid": entry["sha"], "message": entry["commit"]["message"]} for entry in commits]
+    if len(commits) != data["commits"] or head not in [commit["oid"] for commit in commits]:
+        raise lib.FabrikError("Commitliste des PR ist unvollständig oder hat sich gerade geändert. Bitte erneut prüfen.")
     return head, commits
 
 
@@ -215,7 +207,7 @@ class Context:
 
     def __init__(self, root, pr, issue=None):
         self.root = root
-        self.info = lib.pr_info(pr, cwd=root, fields=lib.PR_FIELDS + ",baseRefOid")
+        self.info = lib.pr_info(pr, cwd=root)
         self.pr = self.info["number"]
         self.explicit_issue = issue
         self.issue = lib.resolve_issue(issue, self.info["body"])
@@ -249,7 +241,7 @@ class Context:
         _, commits = self.revision
         for commit in commits:
             names = []
-            for line in commit["messageBody"].splitlines():
+            for line in commit["message"].splitlines()[1:]:
                 match = re.fullmatch(r"gebaut-von\s*[:=](.*)", line.strip().casefold())
                 if match:
                     names.append(match.group(1).strip() or "(unbekannt)")
@@ -260,8 +252,7 @@ class Context:
     def issue_info(self):
         if not self.issue:
             return {}
-        return lib.gh_json(["issue", "view", str(self.issue), "--json", "comments,labels"],
-                           cwd=self.root) or {}
+        return {**lib.issue_data(self.issue, cwd=self.root), "comments": lib.comment_list(self.issue, cwd=self.root)}
 
     @cached_property
     def order_sheet(self):
@@ -282,7 +273,7 @@ class Context:
         if reviewer == "claude" and None in self.builders:
             self.label(label)
             return
-        issue_labels = [entry["name"] for entry in self.issue_info.get("labels", [])]
+        issue_labels = self.issue_info.get("labels", [])
         for kind, number, labels in (("pr", self.pr, self.info["labels"]),
                                      ("issue", self.issue, issue_labels)):
             if label in labels:
@@ -431,7 +422,7 @@ def prompt_diff(ctx, slice_spec=None, pending_digest=None):
             change = lib.git(["diff", f"{sha}..{head}"], cwd=ctx.root)
             return f"## Änderung seit der Vorrunde (Commit {sha[:7]})", context, change
         break
-    return f"## Diff (PR #{ctx.pr}, Commit {head[:7]})", "", lib.gh(["pr", "diff", str(ctx.pr)], cwd=ctx.root)
+    return f"## Diff (PR #{ctx.pr}, Commit {head[:7]})", "", lib.pull_diff(ctx.pr, cwd=ctx.root)
 
 
 def build_prompt(ctx, gate_text, slice_spec=None, pending=None, review_id=None):
@@ -480,7 +471,7 @@ def build_prompt(ctx, gate_text, slice_spec=None, pending=None, review_id=None):
 
 def check_unchanged(ctx, sheet_hash):
     """Refuse the verdict if head, base, issue or review basis changed since the prompt."""
-    current = lib.pr_info(ctx.pr, cwd=ctx.root, fields="headRefOid,baseRefOid,baseRefName,body")
+    current = lib.pr_info(ctx.pr, cwd=ctx.root, parts=())
     if current["head_sha"] != ctx.info["head_sha"]:
         raise lib.FabrikError("Der PR-Commit hat sich während der Prüfung geändert. Bitte erneut prüfen.")
     if diff_base(current) != diff_base(ctx.info):

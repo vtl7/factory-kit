@@ -27,12 +27,11 @@ class AuditTest(RepoCase):
             self.assertEqual(merge_audit.find_problem(self.repo, first), (None, None))
 
     def test_merge_with_approve_is_fine(self):
-        fake = FakeGh().on(["api"], self.pulls()).on(
-            ["pr", "view"], pr_json(sha=HEAD, comments=[verdict_comment("APPROVE", HEAD)]))
+        fake = FakeGh().on(["api"], self.pulls()).pull(pr_json(sha=HEAD, comments=[verdict_comment("APPROVE", HEAD)]))
         self.assertEqual(self.find(fake), (None, 7))
 
     def test_merge_without_verdict_is_incident(self):
-        fake = FakeGh().on(["api"], self.pulls()).on(["pr", "view"], pr_json(sha=HEAD))
+        fake = FakeGh().on(["api"], self.pulls()).pull(pr_json(sha=HEAD))
         problem, pr = self.find(fake)
         self.assertIn("ohne Prüfurteil", problem)
         self.assertEqual(pr, 7)
@@ -40,15 +39,14 @@ class AuditTest(RepoCase):
     def test_only_final_slice_approval_clears_audit(self):
         for scope in ("1/2", "2/2"):
             with self.subTest(scope=scope):
-                fake = FakeGh().on(["api"], self.pulls()).on(
-                    ["pr", "view"], pr_json(sha=HEAD, comments=[verdict_comment("APPROVE", HEAD, slice=scope)]))
+                fake = FakeGh().on(["api"], self.pulls()).pull(
+                    pr_json(sha=HEAD, comments=[verdict_comment("APPROVE", HEAD, slice=scope)]))
                 problem, pr = self.find(fake)
                 self.assertEqual(pr, 7)
                 self.assertEqual(problem is None, scope == "2/2")
 
     def test_verdict_for_older_commit_is_incident(self):
-        fake = FakeGh().on(["api"], self.pulls()).on(
-            ["pr", "view"], pr_json(sha=HEAD, comments=[verdict_comment("APPROVE", "c" * 40)]))
+        fake = FakeGh().on(["api"], self.pulls()).pull(pr_json(sha=HEAD, comments=[verdict_comment("APPROVE", "c" * 40)]))
         self.assertIsNotNone(self.find(fake)[0])
 
     def test_direct_push_is_incident(self):
@@ -61,8 +59,7 @@ class AuditTest(RepoCase):
         self.assertEqual(self.find(fake), (None, 7))
 
     def test_branch_named_like_revert_is_not_exempt(self):
-        fake = FakeGh().on(["api"], self.pulls("fabrik/revert-abc1234", "someone")).on(
-            ["pr", "view"], pr_json(sha=HEAD))
+        fake = FakeGh().on(["api"], self.pulls("fabrik/revert-abc1234", "someone")).pull(pr_json(sha=HEAD))
         self.assertIsNotNone(self.find(fake)[0])
 
     def test_every_pushed_commit_is_checked(self):
@@ -82,7 +79,7 @@ class AuditTest(RepoCase):
         self.assertEqual(merge_audit.pushed_commits(self.repo, self.sha, side), ([side], False))
         fake = (FakeGh().on(["api"], [{"number": 8, "merge_commit_sha": side, "head": {"ref": "x"},
                                        "user": {}}])
-                .on(["pr", "view"], pr_json(sha=HEAD, comments=[verdict_comment("APPROVE", HEAD)]))
+                .pull(pr_json(number=8, sha=HEAD, comments=[verdict_comment("APPROVE", HEAD)]))
                 .on(["issue", "create"], "https://github.com/o/r/issues/5\n"))
         with mock.patch.object(lib, "_run_impl", fake), \
                 mock.patch.dict("os.environ", {"CLAUDE_PROJECT_DIR": str(self.repo)}):
@@ -102,8 +99,7 @@ class AuditTest(RepoCase):
             sha = args[1].split("/")[-2]
             return 0, json.dumps([] if sha == bad else [{"number": 8, "merge_commit_sha": good,
                                                            "head": {"ref": "x"}, "user": {}}]), ""
-        fake = FakeGh().on(["api"], pulls).on(
-            ["pr", "view"], pr_json(sha=HEAD, comments=[verdict_comment("APPROVE", HEAD)]))
+        fake = FakeGh().on(["api"], pulls).pull(pr_json(number=8, sha=HEAD, comments=[verdict_comment("APPROVE", HEAD)]))
         with mock.patch.object(lib, "_run_impl", fake), \
                 mock.patch.object(merge_audit, "open_incident",
                                   lambda root, sha, problem, pr: opened.append(sha) or ("1", None)), \
