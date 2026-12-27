@@ -319,13 +319,18 @@ def _measure(thread_id, start, started):
     return report
 
 
-def run(command, root, prompt, timeout, token_limit, point_limit, start=None):
+def run(command, root, prompt, timeout, token_limit, point_limit, start=None, env=None):
     """Run one guarded review. Returns ((code, answer, stderr), report).
+
+    env is the environment of the partner, without credentials (see lib.partner_env). Without it,
+    the current environment is filtered with the default exceptions, never inherited as it is.
 
     report["verworfen"] names why the answer must not count, or is None.
     report["ueberschritten"] names a cap that a finished run exceeded, or is None.
     On Ctrl+C the KeyboardInterrupt carries the consumption so far as its .report.
     """
+    if env is None:
+        env, _ = lib.partner_env({})
     started = time.time()
     with tempfile.TemporaryDirectory(prefix="fabrik-pruefung-") as tmp:
         paths = {name: Path(tmp) / name for name in ("in", "out", "err")}
@@ -334,7 +339,7 @@ def run(command, root, prompt, timeout, token_limit, point_limit, start=None):
         try:
             with paths["in"].open("rb") as stdin, paths["out"].open("wb") as out, paths["err"].open("wb") as err:
                 process = subprocess.Popen(["sh", "-c", guarded_command(command, root)], cwd=root,
-                                           stdin=stdin, stdout=out, stderr=err, start_new_session=True)
+                                           stdin=stdin, stdout=out, stderr=err, env=env, start_new_session=True)
                 try:
                     while process.poll() is None:
                         time.sleep(POLL_S)
