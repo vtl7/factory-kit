@@ -16,7 +16,7 @@ Voraussetzungen: `python3` ab 3.9, `git`, [`gh`](https://cli.github.com/) und Cl
 Kit einmal holen, am besten auf einem festen Versions-Tag:
 
 ```bash
-git clone --branch v0.5.3 https://github.com/vtl7/factory-kit.git ~/factory-kit
+git clone --branch v0.7.1 https://github.com/vtl7/factory-kit.git ~/factory-kit
 ```
 
 Einmal je Rechner (prüft `gh`, legt den Partner an):
@@ -40,8 +40,11 @@ Im Projektordner:
 | `.claude/skills/{auftrag,bauen,pruefen,abnahme}/` | Ablauf vom Auftragsblatt bis zur Abnahme |
 | `.claude/fabrik/build.py` | Partnerbau starten und abholen. `build.py budget` zeigt Kontingente und Bremsentscheidungen. |
 | `.claude/fabrik/usage.py` | `snapshot` protokolliert lesbare Kontingente. `fabrik setup` zeigt den Crontab-Eintrag für alle 30 Minuten. |
-| `.claude/fabrik/gate.py` | Prüfbefehl, geschützte Pfade, Rot-Grün-Probe |
+| `.claude/fabrik/daten.py` | Sendet gepufferte Ereignisse in das eigene private Daten-Repo und sammelt Abzüge aus GitHub, falls eingerichtet |
+| `.claude/fabrik/gate.py` | Prüfbefehl, geschützte Pfade, Rot-Grün-Probe, bei Änderungen am Kit dessen Selbsttest |
+| `.claude/fabrik/selbsttest.py` | Prüft die Zusagen der Datensammlung mit einem lokalen Ersatz für GitHub, sendet nichts |
 | `.claude/fabrik/risk.py` | Risikostufe T0 bis T3 nach Pfaden, Label an PR und Issue |
+| `.claude/fabrik/ci.py` | Wartet auf die CI eines PR und meldet grün, rot, fehlend oder Zeitablauf über den Exitcode |
 | `.claude/fabrik/stage_hook.py` | PreToolUse-Hook: Merge, Push auf den Hauptzweig, Ship nach Stufe |
 | `.claude/fabrik/review.py` | Prüfung über Kreuz, festes Urteil, drei Runden je Auftrag |
 | `.claude/fabrik/known_limits.md` | Bekannte Grenzen des Kits, gelten im Prüfprompt als „kein Fund“, wenn die Datei regulär in der Merge-Base vorliegt |
@@ -56,6 +59,18 @@ Im Projektordner:
 Der Partner erhält beim Bauen und Prüfen keine Zugangsdaten aus der Umgebung: Variablen mit Tokens, Passwörtern, Schlüsseln, Anmeldedaten oder Adressen mit eingebetteten Zugangsdaten (auch ein Proxy mit Anmeldung) entfernt das Kit vor dem Start. Auch Git-Einstellungen aus der Umgebung (`GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_*`, `GIT_CONFIG_VALUE_*`, `GIT_CONFIG_PARAMETERS`) entfallen, und zwar immer. Alle anderen dieser Variablen behält der Partner nur, wenn `umgebung_behalten` sie nennt, ohne Eintrag `OPENAI_API_KEY` und `CODEX_API_KEY`. Die Befehle für das Kontingent laufen mit derselben Umgebung.
 
 Hat der Partner mitgebaut, prüft ein frischer Claude-Subagent. Ab 90 % im 5-Stunden-Fenster wartet der Auftrag auf den Reset. Nur mit Label `Dringend` darf Claude bei freiem eigenem Kontingent übernehmen. `fabrik init` legt das Label an. Das Nutzungsprotokoll liegt in `~/.fabrik/usage.jsonl`. `FABRIK_USAGE_LOG` überschreibt den Pfad.
+
+Zu jedem Eintrag legt das Kit daneben unter `puffer/` ein Ereignis ohne Freitext ab, getrennt je Projekt. Es bleibt auf diesem Rechner, solange kein Daten-Repo eingerichtet ist. `daten: aus` in `.fabrik/fabrik.yml` schaltet das ab. `python3 .claude/fabrik/usage.py uebernehmen` überträgt ältere Einträge des Projekts. Format und Zweck: [`docs/datensammlung.md`](docs/datensammlung.md).
+
+Wer die Ereignisse aller eigenen Projekte zusammenführen will, richtet einmal ein eigenes privates Daten-Repo ein:
+
+```bash
+~/factory-kit/bin/fabrik daten einrichten --repo <konto>/<name>
+```
+
+Danach trägt `fabrik init` jedes Projekt dort ein, und Bau und Prüfung senden am Ende von selbst. Ist das Repo nicht privat, geht nichts hinaus. `fabrik daten status` zeigt Ziel, Puffer und Projekte, `fabrik daten senden` sendet sofort.
+
+`fabrik daten sammeln` ergänzt, was bei GitHub schon steht: Zeitpunkte, Größe, Stufe, Prüfurteile, Reverts und Eingriffe aller eingetragenen Projekte, ohne Titel und Texte. Dabei holt er auch die Zählwerte ab, die Cloud-Sitzungen mit `cloud_kommentare: an` als Kommentar am Issue hinterlassen, und löscht diese Kommentare danach. Der Befehl läuft nur auf Aufruf.
 
 ## Versionen
 

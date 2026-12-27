@@ -13,12 +13,12 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from helpers import KIT_SCRIPTS, RepoCase, git, git_version, lib, pr_json, quota_json
+from helpers import KIT_SCRIPTS, RepoCase, git, git_version, lib, pr_json, quota_json, write_gh
 import build
 import review
 
 
-class BuildTest(RepoCase):
+class BuildCase(RepoCase):
     def setUp(self):
         super().setUp()
         self.partner = self.tmp / "partner.yml"
@@ -27,15 +27,16 @@ class BuildTest(RepoCase):
         fake_gh = self.tmp / "gh"
         fake_gh.write_text("""#!/bin/sh
 case "$*" in
-  'issue view 3 --json title,body') echo '{"title":"Ein Auftrag","body":"Das Ziel des Auftrags"}' ;;
-  'issue view 3 --json labels') printf '{"labels":%s}\\n' "${TEST_LABELS:-[]}" ;;
-  'issue view 3 --json comments')
+  'api repos/{owner}/{repo}/issues/3')
+    printf '{"title":"Ein Auftrag","body":"Das Ziel des Auftrags","labels":%s}\\n' "${TEST_LABELS:-[]}" ;;
+  'api --paginate repos/{owner}/{repo}/issues/3/comments?per_page=100')
     if [ -s "$TEST_MARKER" ]; then
-      python3 -c 'import json, sys; print(json.dumps({"comments": [{"body": open(sys.argv[1]).read(), "authorAssociation": "OWNER", "author": {"login": "owner"}}]}))' "$TEST_MARKER"
+      python3 -c 'import json, sys; print(json.dumps([{"body": open(sys.argv[1]).read(), "author_association": "OWNER", "user": {"login": "owner"}}]))' "$TEST_MARKER"
     else
-      echo '{}'
+      echo '[]'
     fi ;;
-  'issue comment 3 --body '*) printf '%s' "$5" > "$TEST_MARKER" ;;
+  'api --method POST --input - repos/{owner}/{repo}/issues/3/comments')
+    python3 -c 'import json, sys; open(sys.argv[1], "w").write(json.load(sys.stdin)["body"])' "$TEST_MARKER" ;;
   *) exit 1 ;;
 esac
 """)
@@ -63,6 +64,8 @@ esac
         self.assertFalse(self.state.exists())
         return output
 
+
+class BuildTest(BuildCase):
     def test_success_prompt_state_and_commit_command(self):
         git(self.repo, "config", "commit.cleanup", "strip")
         git(self.repo, "config", "core.commentChar", "G")
@@ -90,7 +93,7 @@ esac
         self.assertEqual(body, "Gebaut-von: testpartner")
         pr = pr_json(sha=sha)
         pr["commits"] = [{"oid": sha, "messageHeadline": headline, "messageBody": body}]
-        (self.tmp / "gh").write_text("#!/bin/sh\necho " + shlex.quote(json.dumps(pr)) + "\n")
+        write_gh(self.tmp / "gh", pr, {"title": "Ein Auftrag"})
         self.assertIn("Partner testpartner hat gebaut", self.call("run", "--pr", "7",
                                                                   script="review.py", code=12))
         prompt = (self.repo / "new-file").read_text()
@@ -166,9 +169,8 @@ esac
         parsed = subprocess.run(["git", "interpret-trailers", "--parse"], input=messages[1], cwd=self.repo,
                                 capture_output=True, text=True, check=True).stdout.splitlines()
         self.assertEqual(parsed, trailers)
-        commits = [{"oid": "1", "messageHeadline": "partner",
-                    "messageBody": messages[0].split("\n", 2)[2]},
-                   {"oid": "2", "messageHeadline": "own", "messageBody": messages[1].split("\n", 2)[2]}]
+        commits = [{"oid": "1", "message": messages[0]},
+                   {"oid": "2", "message": messages[1]}]
         context = object.__new__(review.Context)
         context.__dict__["revision"] = ("2", commits)
         self.assertEqual(review.Context.builders.func(context), {"testpartner", None})
@@ -244,14 +246,7 @@ esac
         sha = git(linked, "rev-parse", "HEAD").strip()
         self.assertIn("Stufe: T1", self.call(script="gate.py"))
         self.assertIn("result", json.loads(self.call("--json", script="risk.py"))["files"])
-        pr = shlex.quote(json.dumps(pr_json(sha=sha, body="")))
-        (self.tmp / "gh").write_text(f"""#!/bin/sh
-case "$1 $2" in
-  'pr view') echo {pr} ;;
-  'pr diff') git diff origin/main...HEAD ;;
-  *) exit 1 ;;
-esac
-""")
+        write_gh(self.tmp / "gh", pr_json(sha=sha, body=""), diff=git(linked, "diff", "origin/main...HEAD"))
         prompt = self.call("prompt", "--pr", "7", script="review.py")
         self.assertIn("Stufe: T1", prompt)
         self.assertIn("+fertig", prompt)
@@ -495,6 +490,14 @@ esac
             output = self.finish(code)
             self.assertIn(message, output)
             self.assertIn("17", output)
+
+    def test_unknown_model_is_named_after_a_failed_build(self):
+        error = '{"error":{"message":"The model `altes-modell` is gone","code":"model_not_found"}}'
+        self.set_partner(f"echo {shlex.quote(error)}; exit 1")
+        with self.partner.open("a") as stream:
+            stream.write("modelle:\n  standard: altes-modell\n")
+        self.start()
+        self.assertIn("Das Modell 'altes-modell' (Stufe standard) ist nicht verfügbar", self.finish(2))
 
     def test_usage_limit_only_in_last_twenty_lines(self):
         for lines_after, code in ((20, 2), (19, 14)):

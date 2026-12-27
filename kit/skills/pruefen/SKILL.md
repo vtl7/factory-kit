@@ -9,6 +9,8 @@ Wer baut, prüft nicht. Das Skript `review.py` setzt die harten Regeln durch: Ga
 
 Ergänze bei Zwischenprüfungen sowohl für `run` als auch für `prompt` die Argumente `--slice K/N --pending "<was noch kommt>"`. Bei der letzten Scheibe entfällt `--pending`. Verwende dann `--slice N/N` oder lasse die Scheibenangabe weg.
 
+Sprich GitHub nur über `gh api` an, wie im Skill `bauen` beschrieben. Die Kurzbefehle von `gh` scheitern in Cloud-Sitzungen.
+
 ## Mit Partner
 
 1. Stand pushen. Dann: `python3 .claude/fabrik/review.py run --pr <PR>`. Der Lauf dauert mehrere Minuten (erst Gate, dann Partner): im Vordergrund mit zehn Minuten Zeitgrenze aufrufen und in derselben Runde auf das Urteil warten.
@@ -44,7 +46,7 @@ Ergänze bei Zwischenprüfungen sowohl für `run` als auch für `prompt` die Arg
 
 ## Ein Prüflauf je Scheibe
 
-21. Prüfe nach jeder Scheibe mit grünem Gate. Den Entwurfs-PR gibt es ab der ersten Scheibe (Skill `bauen`); in einer Folgerunde liefert das Skript bei passendem Vorurteil den Teil-Diff, die Dateiliste des Gesamtdiffs und die bisherigen Funde.
+21. Prüfe nach jeder Scheibe mit grünem Gate. Den PR gibt es ab der ersten Scheibe (Skill `bauen`); in einer Folgerunde liefert das Skript bei passendem Vorurteil den Teil-Diff, die Dateiliste des Gesamtdiffs und die bisherigen Funde.
 22. Starte `codex exec` nie selbst zum Prüfen, auch nicht für Folgerunden oder ohne PR. Ohne PR: `python3 .claude/fabrik/review.py frei --auftrag <Name> < auftrag.md`.
 23. Meldet das Skript „Prüflauf verworfen“ oder ein verbrauchtes Punktebudget, nicht wiederholen und nicht ausweichen: Übergabe mit der Meldung, `Stapel`, halten.
 24. Urteile nie selbst über den eigenen Code und trage nie selbst ein Urteil ein, das kein Prüfer abgegeben hat.

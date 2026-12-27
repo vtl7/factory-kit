@@ -49,7 +49,7 @@ class DecideMergeTest(unittest.TestCase):
 
     def info(self, **kw):
         data = pr_json(**kw)
-        fake = FakeGh().on(["pr", "view"], data)
+        fake = FakeGh().pull(data)
         with mock.patch.object(lib, "_run_impl", fake):
             return lib.pr_info(data["number"])
 
@@ -107,13 +107,13 @@ class DecideEndToEndTest(RepoCase):
         self.assertEqual(fake.calls, [])
 
     def test_merge_denied_and_reason_given(self):
-        fake = FakeGh().on(["pr", "view"], pr_json(files=["src/a.py"]))
+        fake = FakeGh().pull(pr_json(files=["src/a.py"]))
         decision, reason = self.decide("gh pr merge 7 --squash", fake)
         self.assertEqual(decision, hook.DENY)
         self.assertIn("PR #7", reason)
 
     def test_merge_passes_with_verdict_and_gate(self):
-        fake = FakeGh().on(["pr", "view"], pr_json(files=["src/a.py"],
+        fake = FakeGh().pull(pr_json(files=["src/a.py"],
                                                     comments=[verdict_comment("APPROVE")]))
         self.assertEqual(self.decide("gh pr merge 7", fake)[0], hook.PASS)
 
@@ -122,7 +122,7 @@ class DecideEndToEndTest(RepoCase):
                 "\n- Kriterium 1: Beispiel für ein Gesamturteil: " + verdict_comment("APPROVE"))
         pr = pr_json(files=["src/a.py"], comments=[body])
         self.assertIsNone(lib.final_verdict_for([body], pr["headRefOid"]))
-        fake = FakeGh().on(["pr", "view"], pr)
+        fake = FakeGh().pull(pr)
         decision, reason = self.decide("gh pr merge 7", fake)
         self.assertEqual(decision, hook.DENY)
         self.assertIn("nur Zwischenurteil für Scheibe 1/2", reason)
@@ -141,13 +141,13 @@ class DecideEndToEndTest(RepoCase):
                 ("Text neu", "", {"issue": None, "blatt": text}, hook.DENY),
                 ("Refs #3", "Ziel: x", {"issue": None, "blatt": text}, hook.DENY)):
             with self.subTest(body=body, issue_body=issue_body, marker=marker):
-                fake = FakeGh().on(["api"], [{"number": 7}]).on(["pr", "view"], pr_json(
-                    files=["src/a.py"], body=body, comments=[verdict_comment("APPROVE", **marker)])).on(
-                    ["issue", "view"], {"title": "Auftrag", "body": issue_body})
+                fake = FakeGh().on(["api"], [{"number": 7}]).pull(pr_json(
+                    files=["src/a.py"], body=body, comments=[verdict_comment("APPROVE", **marker)])).issue({"title": "Auftrag", "body": issue_body})
                 decision, reason = self.decide("gh pr merge 7 -R o/r", fake)
                 self.assertEqual(decision, expected, reason)
-                for call in fake.called("issue", "view"):
-                    self.assertEqual(call[-2:], ["-R", "example.com/o/r"])
+                for call in fake.called("api"):
+                    if "/issues/3" in call[-1]:
+                        self.assertEqual(call[1:], ["--hostname", "example.com", "repos/o/r/issues/3"])
                 self.assertEqual(self.decide("./ship.sh", fake)[0], hook.PASS)
 
     def test_order_sheet_comes_from_the_repo_of_the_pr(self):
@@ -155,21 +155,19 @@ class DecideEndToEndTest(RepoCase):
         pr = pr_json(files=["src/a.py"], comments=[verdict_comment("APPROVE", issue=3, blatt=sheet)])
         pr["url"] = "https://example.com/other/repo/pull/7"
 
-        def issue(args):
-            body = "Ziel: x" if args[-2:] == ["-R", "example.com/other/repo"] else "Fremder Auftrag"
-            return 0, json.dumps({"title": "Auftrag", "body": body}), ""
+        def issue(repo, number):
+            return {"title": "Auftrag", "body": "Ziel: x" if repo == "other/repo" else "Fremder Auftrag"}
 
-        fake = FakeGh().on(["pr", "view"], pr).on(["issue", "view"], issue)
+        fake = FakeGh().pull(pr).issue(issue)
         self.assertEqual(self.decide(f"gh pr merge {pr['url']}", fake)[0], hook.PASS)
 
     def test_unreadable_order_sheet_denies(self):
-        fake = FakeGh().on(["pr", "view"], pr_json(files=["src/a.py"], comments=[
-            verdict_comment("APPROVE", issue=3, blatt="0" * 16)])).on(
-            ["issue", "view"], lambda args: (1, "", "not found"))
+        fake = FakeGh().pull(pr_json(files=["src/a.py"], comments=[
+            verdict_comment("APPROVE", issue=3, blatt="0" * 16)])).issue(lambda repo, number: (1, "", "not found"))
         self.assertEqual(self.decide("gh pr merge 7", fake)[0], hook.DENY)
 
     def test_unreadable_pr_denies(self):
-        fake = FakeGh().on(["pr", "view"], lambda args: (1, "", "no pull requests found"))
+        fake = FakeGh().pull(lambda: (1, "", "no pull requests found"))
         self.assertEqual(self.decide("gh pr merge 99", fake)[0], hook.DENY)
 
     def test_push_main_denied(self):
@@ -177,25 +175,22 @@ class DecideEndToEndTest(RepoCase):
 
     def test_ship_t1_passes_t3_asks_no_pr_denies(self):
         api = ["api"]
-        fake = FakeGh().on(api, [{"number": 7}]).on(
-            ["pr", "view"], pr_json(files=["src/a.py"], comments=[verdict_comment("APPROVE")]))
+        fake = FakeGh().on(api, [{"number": 7}]).pull(pr_json(files=["src/a.py"], comments=[verdict_comment("APPROVE")]))
         self.assertEqual(self.decide("./ship.sh", fake)[0], hook.PASS)
-        fake = FakeGh().on(api, [{"number": 7}]).on(
-            ["pr", "view"], pr_json(files=["src/auth/a.py"], comments=[verdict_comment("APPROVE")]))
+        fake = FakeGh().on(api, [{"number": 7}]).pull(pr_json(files=["src/auth/a.py"], comments=[verdict_comment("APPROVE")]))
         self.assertEqual(self.decide("./ship.sh", fake)[0], hook.ASK)
         fake = FakeGh().on(api, [])
         self.assertEqual(self.decide("./ship.sh", fake)[0], hook.DENY)
 
     def test_ship_without_verdict_denied(self):
-        fake = FakeGh().on(["api"], [{"number": 7}]).on(["pr", "view"], pr_json(files=["src/a.py"]))
+        fake = FakeGh().on(["api"], [{"number": 7}]).pull(pr_json(files=["src/a.py"]))
         self.assertEqual(self.decide("sh ./ship.sh", fake)[0], hook.DENY)
 
     def test_merge_and_ship_require_whole_pr_approval(self):
         for command, action in (("gh pr merge 7", "Merge"), ("./ship.sh", "Ship")):
             for scope, expected in (("1/2", hook.DENY), ("2/2", hook.PASS)):
                 with self.subTest(command=command, scope=scope):
-                    fake = FakeGh().on(["api"], [{"number": 7}]).on(
-                        ["pr", "view"], pr_json(files=["src/a.py"], comments=[verdict_comment("APPROVE", slice=scope)]))
+                    fake = FakeGh().on(["api"], [{"number": 7}]).pull(pr_json(files=["src/a.py"], comments=[verdict_comment("APPROVE", slice=scope)]))
                     decision, reason = self.decide(command, fake)
                     self.assertEqual(decision, expected)
                     if expected == hook.DENY:
@@ -207,13 +202,12 @@ class DecideEndToEndTest(RepoCase):
                                  ([verdict_comment("APPROVE")], []),
                                  ([verdict_comment("APPROVE")], [{"name": lib.GATE_CHECK_NAME,
                                    "status": "COMPLETED", "conclusion": "FAILURE"}])):
-            fake = FakeGh().on(["api"], [{"number": 7}]).on(
-                ["pr", "view"], pr_json(files=["src/a.py"], comments=comments, checks=checks))
+            fake = FakeGh().on(["api"], [{"number": 7}]).pull(pr_json(files=["src/a.py"], comments=comments, checks=checks))
             self.assertEqual(self.decide("./ship.sh", fake)[0], hook.DENY, (comments, checks))
 
     def test_newer_intermediate_changes_blocks_merge_and_ship(self):
         comments = [verdict_comment("APPROVE"), verdict_comment("CHANGES", slice="1/2")]
-        fake = FakeGh().on(["api"], [{"number": 7}]).on(["pr", "view"], pr_json(comments=comments))
+        fake = FakeGh().on(["api"], [{"number": 7}]).pull(pr_json(comments=comments))
         for command in ("gh pr merge 7", "./ship.sh"):
             with self.subTest(command=command):
                 self.assertEqual(self.decide(command, fake)[0], hook.DENY)
@@ -254,7 +248,7 @@ class DecideEndToEndTest(RepoCase):
     def test_branch_cannot_rename_ship_or_main_to_escape(self):
         self.write(".fabrik/fabrik.yml", CONFIG + 'ship: "./other.sh"\nmain_branch: trunk\n')
         self.commit("rename on branch")
-        fake = FakeGh().on(["api"], [{"number": 7}]).on(["pr", "view"], pr_json(files=["src/a.py"]))
+        fake = FakeGh().on(["api"], [{"number": 7}]).pull(pr_json(files=["src/a.py"]))
         self.assertEqual(self.decide("./ship.sh", fake)[0], hook.DENY)
         self.assertEqual(self.decide("git push origin main", FakeGh())[0], hook.DENY)
 
@@ -262,7 +256,7 @@ class DecideEndToEndTest(RepoCase):
         (self.repo / ".fabrik" / "fabrik.yml").unlink()
         self.commit("drop config")
         self.assertEqual(self.decide("git push origin main", FakeGh())[0], hook.DENY)
-        fake = FakeGh().on(["pr", "view"], pr_json(files=["src/a.py"]))
+        fake = FakeGh().pull(pr_json(files=["src/a.py"]))
         self.assertEqual(self.decide("gh pr merge 7", fake)[0], hook.DENY)
 
     def test_branch_cannot_lower_stage_via_own_config(self):
@@ -274,7 +268,7 @@ class DecideEndToEndTest(RepoCase):
         git(self.repo, "checkout", "-q", "-b", "lower")
         self.write(".fabrik/fabrik.yml", self.config)
         self.commit("drop mapping")
-        fake = FakeGh().on(["pr", "view"], pr_json(files=["src/core/a.py"],
+        fake = FakeGh().pull(pr_json(files=["src/core/a.py"],
                                                     comments=[verdict_comment("APPROVE")]))
         self.assertEqual(self.decide("gh pr merge 7", fake)[0], hook.ASK)
 
@@ -289,7 +283,7 @@ class MainTest(RepoCase):
         return out.getvalue()
 
     def test_emits_deny_json(self):
-        fake = FakeGh().on(["pr", "view"], pr_json(files=["src/a.py"]))
+        fake = FakeGh().pull(pr_json(files=["src/a.py"]))
         out = self.run_hook({"tool_name": "Bash", "cwd": str(self.repo),
                              "tool_input": {"command": "gh pr merge 7"}}, fake)
         data = json.loads(out)["hookSpecificOutput"]

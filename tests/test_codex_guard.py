@@ -106,6 +106,14 @@ class GuardedRunTest(GuardCase):
         self.assertNotIn("GH_TOKEN", names)
         self.assertNotIn("SSH_AUTH_SOCK", names)
 
+    def test_run_without_env_filters_credentials(self):
+        with mock.patch.dict(os.environ, GH_TOKEN="t", OPENAI_API_KEY="k"):
+            (code, _, _), _ = codex_guard.run("codex exec -", self.repo, "x", 30, 10**9, 100)
+        self.assertEqual(code, 0)
+        names = json.loads((self.box / "env").read_text())
+        self.assertIn("OPENAI_API_KEY", names)
+        self.assertNotIn("GH_TOKEN", names)
+
     def test_subagent_run_is_stopped_and_gives_no_verdict(self):
         with mock.patch.dict(os.environ, FAKE_MODE="subagent"):
             code, out = self.call("run", "--pr", "7")
@@ -192,6 +200,27 @@ class GuardedRunTest(GuardCase):
                 self.assertEqual(self.call("run", "--pr", "7")[0], 2)
                 self.assertFalse(self.ran())
 
+    def test_model_hint_lists_the_models_codex_offers(self):
+        home = self.tmp / "codex-home"
+        home.mkdir(exist_ok=True)
+        partner = {"name": "codex"}
+        real = "The 'alt' model is not supported when using Codex with a ChatGPT account."
+        with mock.patch.dict(os.environ, CODEX_HOME=str(home)):
+            self.assertIn("'/model'", codex_guard.model_hint(partner, "alt", "tief", real))
+            (home / "models_cache.json").write_text(json.dumps({"models": [
+                {"slug": "neu", "visibility": "list"}, {"slug": "alt", "visibility": "list"},
+                {"slug": "intern", "visibility": "hide"}]}), encoding="utf-8")
+            for error in (real, "model_not_found: alt", "The model `alt` does not exist"):
+                with self.subTest(error=error):
+                    hint = codex_guard.model_hint(partner, "alt", "tief", error)
+                    self.assertTrue(hint.endswith("Verfügbar laut Codex: neu"), hint)
+            self.assertNotIn("neu", codex_guard.model_hint({"name": "anderer"}, "alt", "tief", real))
+            self.assertIn("im Partnerbefehl", codex_guard.model_hint(partner, None, "tief", real))
+        for error in ("Model metadata for `alt` not found.", "model_not_found: anderes",
+                      real + "\n" * 2 + "Zeile\n" * 20, "file alt.txt does not exist"):
+            with self.subTest(error=error):
+                self.assertIsNone(codex_guard.model_hint(partner, "alt", "tief", error))
+
     def test_guard_applies_to_codex_under_another_partner_name(self):
         self.partner.write_text("name: other\npruefen: codex exec -\nkontingent: 'true'\n", encoding="utf-8")
         self.assertEqual(self.call("run", "--pr", "7")[0], 0)
@@ -247,6 +276,27 @@ class GuardedRunTest(GuardCase):
         self.call("reset", "--issue", "3", "--reason", "neu")
         self.assertEqual(usage.spent_points(self.repo, "#3"), 0)
 
+    def test_interrupted_runs_count_towards_the_job_budget(self):
+        self.partner.write_text("name: codex\npruefen: codex exec -\nkontingent: \"echo '%s'\"\n"
+                                "grenzen:\n  punkte_auftrag: 4\n" % quota_json(1), encoding="utf-8")
+
+        def interrupt(report, *_):
+            if report["tokens"]:
+                raise KeyboardInterrupt  # Ctrl+C after codex reported its consumption
+
+        with mock.patch.dict(os.environ, FAKE_MODE="expensive"), \
+                mock.patch.object(codex_guard, "_breach", interrupt):
+            for _ in range(2):
+                with self.assertRaises(KeyboardInterrupt):
+                    self.call("run", "--pr", "7")
+        entry = self.ended()[-1]
+        self.assertEqual((entry["entscheidung"], entry["punkte"], entry["tokens"]["eingabe"]),
+                         ("abgebrochen", 2, 700_000))
+        self.assertEqual(usage.spent_points(self.repo, "#3"), 4)
+        (self.box / "argv").unlink()
+        self.assertEqual(self.call("run", "--pr", "7")[0], 2)
+        self.assertFalse(self.ran())
+
     def test_reset_waits_for_a_running_review(self):
         waiting, codes, flock = threading.Event(), [], fcntl.flock
         reset = threading.Thread(target=lambda: codes.append(
@@ -265,13 +315,13 @@ class GuardedRunTest(GuardCase):
                 usage.log(self.repo, "lauf_start", "codex", "pruefen", usage.lib.parse_quota(""))
                 reset.start()
                 self.assertTrue(waiting.wait(10), "reset nimmt die Sperre nicht")
-                self.assertFalse(self.fake.called("issue", "comment"))
+                self.assertFalse(self.fake.written("/issues/3/comments"))
                 self.assertEqual(resets(), [])
                 usage.log(self.repo, "lauf_ende", "codex", "pruefen", usage.lib.parse_quota(""),
                           extra={"auftrag": "#3", "punkte": 7})
             reset.join(20)
         self.assertEqual(codes, [0])
-        self.assertTrue(self.fake.called("issue", "comment"))
+        self.assertTrue(self.fake.written("/issues/3/comments"))
         self.assertEqual(len(resets()), 1)
         self.assertEqual(usage.spent_points(self.repo, "#3"), 0)
 

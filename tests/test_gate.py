@@ -1,3 +1,4 @@
+import shutil
 import subprocess
 import sys
 import unittest
@@ -120,6 +121,52 @@ class GateTest(RepoCase):
         self.commit("slice 2 without test")
         result = gate.run_gate(self.repo, "origin/main", slice_base=first, behavior_change=True)
         self.assertFalse(result["green"])
+
+
+class SelfTestTest(RepoCase):
+    def install(self):
+        shutil.copytree(KIT_SCRIPTS, self.repo / ".claude/fabrik", ignore=shutil.ignore_patterns("__pycache__"))
+        self.commit("kit")
+
+    def as_base(self):
+        git(self.repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+
+    def test_kit_change_runs_the_self_test(self):
+        self.install()
+        result = gate.run_gate(self.repo, "origin/main")
+        self.assertTrue(result["green"], result["report"])
+        self.assertIn("Selbsttest des Kits: grün", result["report"])
+        self.assertEqual(git(self.repo, "status", "--porcelain"), "")
+
+    def test_broken_promise_makes_the_gate_red(self):
+        self.install()
+        self.as_base()
+        path = ".claude/fabrik/daten.py"
+        text = (self.repo / path).read_text(encoding="utf-8")
+        self.assertEqual(text.count('!= "PRIVATE"'), 1)
+        self.write(path, text.replace('!= "PRIVATE"', '== "NIE"'))
+        self.commit("send anywhere")
+        result = gate.run_gate(self.repo, "origin/main")
+        self.assertFalse(result["green"])
+        for report in (result["report"], result["review_report"]):
+            self.assertIn("Selbsttest des Kits: rot (Exitcode 1)", report)
+            self.assertIn("test_nothing_goes_to_public_or_unverifiable_targets", report)
+
+    def test_other_changes_do_not_run_it(self):
+        self.install()
+        self.as_base()
+        self.write("src/a.py", "x = 1\n")
+        self.commit("code")
+        self.assertNotIn("Selbsttest", gate.run_gate(self.repo, "origin/main")["report"])
+
+    def test_missing_self_test_warns_so_a_kit_update_can_be_reverted(self):
+        self.install()
+        self.as_base()
+        (self.repo / gate.SELF_TEST).unlink()
+        self.commit("older kit")
+        result = gate.run_gate(self.repo, "origin/main")
+        self.assertTrue(result["green"], result["report"])
+        self.assertIn("Selbsttest nicht gelaufen", result["review_report"])
 
 
 if __name__ == "__main__":

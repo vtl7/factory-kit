@@ -122,17 +122,14 @@ class LabelTest(RepoCase):
         self.write("src/cleanup/purge.py", "limit = 1\n")
         self.commit("change cleanup and remove mapping")
         git(self.repo, "update-ref", "refs/remotes/origin/main", "HEAD")
-        fake = (FakeGh().on(["pr", "view"], pr_json(labels=["T0", "bug"], body="Refs #3"))
-                .on(["issue", "view"], {"labels": [{"name": "T1"}]}))
+        fake = (FakeGh().pull(pr_json(labels=["T0", "bug"], body="Refs #3"))
+                .issue({"labels": [{"name": "T1"}]}))
         with mock.patch.object(lib, "_run_impl", fake), mock.patch.object(lib, "repo_root", return_value=self.repo):
             with contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(risk.main(["--base", base_sha, "--label", "7"]), 0)
-        view = fake.called("pr", "view")[0]
-        self.assertNotIn("statusCheckRollup", view[view.index("--json") + 1])
-        self.assertEqual(fake.called("pr", "edit")[0],
-                         ["pr", "edit", "7", "--add-label", "T3", "--remove-label", "T0"])
-        self.assertEqual(fake.called("issue", "edit")[0],
-                         ["issue", "edit", "3", "--add-label", "T3", "--remove-label", "T1"])
+        self.assertEqual(fake.read("/commits/"), [])  # in CI the token cannot read check runs
+        self.assertEqual(fake.labelled(7), [("+", "T3"), ("-", "T0")])
+        self.assertEqual(fake.labelled(3), [("+", "T3"), ("-", "T1")])
 
 
 if __name__ == "__main__":

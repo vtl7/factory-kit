@@ -90,39 +90,38 @@ class ReviewCase(RepoCase):
         self.write("src/a.py", "x = 1\n")
         self.base = git(self.repo, "rev-parse", "origin/main").strip()
         self.sha = self.commit("code")
+        self.sheet = {"title": "Auftrag", "body": "Ziel: x"}
         self.issue_comments = []
         self.pr_comments = []
         self.pr_body = "Refs #3"
+        self.number = 7
         self.base_ref = "main"
         self.commits = [{"oid": self.sha, "messageHeadline": "code", "messageBody": ""}]
         self.labels = []
         self.fake = (FakeGh()
-                     .on(["pr", "view"], lambda a: (0, self.pr_view(a), ""))
-                     .on(["issue", "view"], lambda a: (0, self.issue_view(a), ""))
-                     .on(["pr", "diff"], "diff --git a/src/a.py b/src/a.py\n+x = 1\n")
-                     .on(["pr", "comment"], lambda a: self.store(self.pr_comments, a))
-                     .on(["issue", "comment"], lambda a: self.store(self.issue_comments, a)))
+                     .pull(self.pr_view)
+                     .issue(self.issue_view)
+                     .diff("diff --git a/src/a.py b/src/a.py\n+x = 1\n")
+                     .write("/comments$", self.store))
         self.partner = self.tmp / "partner.yml"
         patcher = mock.patch.dict(os.environ, {"FABRIK_PARTNER_FILE": str(self.partner),
                                                "CLAUDE_PROJECT_DIR": str(self.repo)})
         patcher.start()
         self.addCleanup(patcher.stop)
 
-    def pr_view(self, args):
-        data = pr_json(sha=self.sha, comments=self.pr_comments, body=self.pr_body, labels=self.labels)
-        data.update(baseRefName=self.base_ref, baseRefOid=self.base, commits=self.commits)
-        return json.dumps({key: data[key] for key in args[-1].split(",")})
+    def pr_view(self):
+        data = pr_json(number=self.number, sha=self.sha, comments=self.pr_comments, body=self.pr_body, labels=self.labels)
+        commits = list(self.commits)
+        if all(commit.get("oid", self.sha) != self.sha for commit in commits):  # GitHub nennt den Kopf immer
+            commits.append({"oid": self.sha, "messageHeadline": "code", "messageBody": ""})
+        data.update(baseRefName=self.base_ref, baseRefOid=self.base, commits=commits)
+        return data
 
-    def issue_view(self, args):
-        if "title,body" in args:
-            return json.dumps({"title": "Auftrag", "body": "Ziel: x"})
-        return json.dumps({"comments": [comment_json(b) for b in self.issue_comments],
-                           "labels": [{"name": label} for label in self.labels]})
+    def issue_view(self, repo, number):
+        return {**self.sheet, "comments": self.issue_comments, "labels": [{"name": label} for label in self.labels]}
 
-    @staticmethod
-    def store(target, args):
-        target.append(args[args.index("--body") + 1])
-        return 0, "", ""
+    def store(self, data, number):
+        (self.pr_comments if number == self.number else self.issue_comments).append(data["body"])
 
     def call(self, *argv):
         out = io.StringIO()
@@ -214,6 +213,15 @@ class ModelAndBudgetTest(ReviewCase):
         code, out = self.call("run", "--pr", "7")
         self.assertEqual(code, 12, out)
         self.assertIn("Modell für den Subagenten: opus", out)
+
+    def test_unknown_model_is_named_before_the_claude_fallback(self):
+        error = "The 'einfach' model is not supported when using Codex with a ChatGPT account."
+        self.set_staged_partner(quota_json(), f"echo {shlex.quote(error)} >&2; exit 1")
+        code, out = self.call("run", "--pr", "7")
+        self.assertEqual(code, 3, out)
+        self.assertIn("Das Modell 'einfach' (Stufe standard) ist nicht verfügbar", out)
+        self.assertIn(str(self.partner), out)
+        self.assertIn("Modell für den Subagenten: sonnet", out)
 
     def test_risk_uses_base_config(self):
         git(self.repo, "reset", "--hard", "origin/main")
@@ -415,10 +423,8 @@ class CompactPromptTest(ReviewCase):
                 fields = dict(marker)
                 self.pr_body = "Refs #4" if case == "anderes Issue" else "Refs #3"
                 self.labels = ["T3"] if case == "andere Stufe" else []
-                self.fake.on(["issue", "view", "3", "--json", "title,body"], {
-                    "title": "Neuer Auftrag" if case == "Titel" else "Auftrag",
-                    "body": "Ziel: y" if case == "Text" else "Ziel: x",
-                })
+                self.sheet = {"title": "Neuer Auftrag" if case == "Titel" else "Auftrag",
+                              "body": "Ziel: y" if case == "Text" else "Ziel: x"}
                 if case == "alter Marker":
                     del fields["blatt"]
                 self.pr_comments = [lib.format_marker(lib.VERDICT_MARK, fields)]
@@ -428,8 +434,7 @@ class CompactPromptTest(ReviewCase):
                 self.assertNotIn("Änderung seit der Vorrunde", prompt)
 
     def change_order_sheet(self):
-        self.fake.on(["issue", "view", "3", "--json", "title,body"],
-                     {"title": "Auftrag", "body": "Ziel: y"})
+        self.sheet = {"title": "Auftrag", "body": "Ziel: y"}
 
     def change_pr_text(self):
         self.pr_body = "Anderer Text"
@@ -507,11 +512,7 @@ class CompactPromptTest(ReviewCase):
                 code, prompt = self.call("prompt", "--pr", "7")
                 self.assertEqual(code, 0, prompt)
 
-                def edit_during_label(args):
-                    change()
-                    return 0, "", ""
-
-                self.fake.on(["pr", "edit"], edit_during_label)
+                self.fake.write("/issues/7/labels", lambda data, number: change())
                 with mock.patch("sys.stdin", io.StringIO(signed_answer(prompt))):
                     code, out = self.call("record", "--pr", "7", "--reviewer", "claude")
                 self.assertEqual(code, 2, out)
@@ -532,56 +533,50 @@ class CompactPromptTest(ReviewCase):
     def test_refused_verdict_touches_no_status_label(self):
         for answer, rounds, _, status in self.STATUS_CASES:
             with self.subTest(answer=answer):
-                self.fake.on(["issue", "view", "3", "--json", "title,body"],
-                             {"title": "Auftrag", "body": "Ziel: x"})
-                self.fake.on(["pr", "edit"], "")
+                self.sheet = {"title": "Auftrag", "body": "Ziel: x"}
+                self.fake.write("/issues/7/labels", {})
                 prompt = self.prepare_status_case(rounds)
-
-                def edit_during_label(args):
-                    self.change_order_sheet()
-                    return 0, "", ""
-
-                self.fake.on(["pr", "edit"], edit_during_label)
-                self.fake.calls.clear()
+                self.fake.write("/issues/7/labels", lambda data, number: self.change_order_sheet())
+                self.fake.writes.clear()
                 with mock.patch("sys.stdin", io.StringIO(signed_answer(prompt, answer))):
                     code, out = self.call("record", "--pr", "7", "--reviewer", "claude")
                 self.assertEqual(code, 2, out)
                 self.assertFalse(self.pr_comments)
                 self.assertEqual(len(self.issue_comments), rounds)
-                edited = {x for kind in ("pr", "issue") for call in self.fake.called(kind, "edit") for x in call}
+                edited = {name for number in (7, 3) for _, name in self.fake.labelled(number)}
+                self.assertTrue(edited)
                 self.assertFalse(edited & {lib.LABEL_STUCK, lib.LABEL_WAITING})
 
     def test_issue_comment_failure_prints_command_that_restores_the_round(self):
         for answer, rounds, expected, status in self.STATUS_CASES:
             with self.subTest(answer=answer):
                 prompt = self.prepare_status_case(rounds)
-                self.fake.on(["issue", "comment"], lambda args: (1, "", "Kommentarfehler"))
-                self.fake.calls.clear()
+                self.fake.write("/issues/3/comments", lambda data, number: (1, "", "Kommentarfehler"))
+                self.fake.writes.clear()
                 with mock.patch("sys.stdin", io.StringIO(signed_answer(prompt, answer))):
                     code, out = self.call("record", "--pr", "7", "--reviewer", "claude")
                 self.assertEqual(code, expected, out)
                 self.assertIn("Kommentarfehler", out)
                 self.assertEqual(len(self.pr_comments), 1)
                 self.assertEqual(len(self.issue_comments), rounds)
-                for kind in ("pr", "issue"):
-                    edited = {x for call in self.fake.called(kind, "edit") for x in call}
-                    self.assertLessEqual(set(status), edited)
-                self.fake.on(["issue", "comment"], lambda a: self.store(self.issue_comments, a))
-                command = shlex.split(out[out.index("gh issue comment"):])
-                self.fake(command[:command.index("--body") + 2])
+                for number in (7, 3):
+                    self.assertLessEqual({("+", name) for name in status}, set(self.fake.labelled(number)))
+                self.fake.write("/issues/3/comments", self.store)
+                command = shlex.split(out[out.index("gh api"):])
+                self.fake(command[:command.index("-f") + 2])
                 self.assertEqual(lib.rounds_used(self.issue_comments), rounds + 1)
 
     def test_status_label_failure_keeps_verdict_and_names_missing_labels(self):
-        for kind in ("pr", "issue"):
+        for number in (7, 3):
             for answer, rounds, expected, status in self.STATUS_CASES:
-                with self.subTest(kind=kind, answer=answer):
-                    self.fake.on([kind, "edit"], "")
+                with self.subTest(number=number, answer=answer):
+                    self.fake.write("/labels", {})
                     prompt = self.prepare_status_case(rounds)
-                    self.fake.on([kind, "edit"], lambda args: (
-                        (1, "", "Labelfehler") if lib.LABEL_WAITING in args else (0, "", "")))
+                    self.fake.write(f"/issues/{number}/labels", lambda data, _: (
+                        (1, "", "Labelfehler") if lib.LABEL_WAITING in data["labels"] else {}))
                     with mock.patch("sys.stdin", io.StringIO(signed_answer(prompt, answer))):
                         code, out = self.call("record", "--pr", "7", "--reviewer", "claude")
-                    self.fake.on([kind, "edit"], "")
+                    self.fake.write("/labels", {})
                     self.assertEqual(code, expected, out)
                     self.assertEqual(len(self.pr_comments), 1)
                     self.assertEqual(len(self.issue_comments), rounds + 1)
@@ -676,7 +671,7 @@ class CompactPromptTest(ReviewCase):
 
         git(self.repo, "merge", "--no-edit", "-s", "ours", merged_base)
         self.sha = git(self.repo, "rev-parse", "HEAD").strip()
-        self.fake.on(["pr", "diff"], git(self.repo, "diff", f"{self.base}...{self.sha}"))
+        self.fake.diff(git(self.repo, "diff", f"{self.base}...{self.sha}"))
         code, prompt = self.call("prompt", "--pr", "7")
         self.assertEqual(code, 0, prompt)
         self.assertIn("-wird im PR gelöscht", prompt)
@@ -702,8 +697,8 @@ class CompactPromptTest(ReviewCase):
                 self.assertNotIn("Früherer Fund", prompt)
 
     def test_prompt_total_limit_reserves_room_for_criteria_and_gate(self):
-        self.fake.on(["issue", "view", "3", "--json", "title,body"], {"title": "Auftrag", "body": "a" * 120_000})
-        self.fake.on(["pr", "diff"], "d" * 200_000)
+        self.sheet = {"title": "Auftrag", "body": "a" * 120_000}
+        self.fake.diff("d" * 200_000)
         code, prompt = self.call("prompt", "--pr", "7")
         self.assertEqual(code, 0)
         self.assertLess(len(prompt), 140_000)
@@ -909,18 +904,18 @@ class BuilderReviewTest(ReviewCase):
     def assert_pr_change_skips_partner(self, head, commits):
         self.set_partner(APPROVE)
 
-        def change_pr(args):
+        def change_pr():
             self.sha, self.commits = head, commits
-            return 0, "+changed\n", ""
+            return "+changed\n"
 
-        self.fake.on(["pr", "diff"], change_pr)
+        self.fake.diff(change_pr)
         with mock.patch.object(lib, "run", wraps=lib.run) as calls:
             code, message = self.call("run", "--pr", "7")
         self.assertEqual(code, 13, message)
         self.assertIn("erneut prüfen", message)
         self.assertFalse(any(call.args[0][0] == "sh" for call in calls.call_args_list))
         self.assertFalse(self.pr_comments or self.issue_comments)
-        self.assertFalse(self.fake.called("pr", "edit") or self.fake.called("issue", "edit"))
+        self.assertFalse(self.fake.written("/labels"))
 
     def test_new_head_while_fetching_diff_skips_partner(self):
         self.assert_pr_change_skips_partner("f" * 40, self.commits)
@@ -982,11 +977,11 @@ class BuilderReviewTest(ReviewCase):
             with mock.patch("sys.stdin", io.StringIO(signed_answer(prompt))):
                 self.assertEqual(self.call("record", "--pr", "7", "--reviewer", name)[0], 2)
             self.assertFalse(self.pr_comments or self.issue_comments)
-            self.assertFalse(self.fake.called("pr", "edit") or self.fake.called("issue", "edit"))
+            self.assertFalse(self.fake.written("/labels"))
         with mock.patch("sys.stdin", io.StringIO(signed_answer(prompt))):
             self.assertEqual(self.call("record", "--pr", "7", "--reviewer", "claude")[0], 0)
-        for kind in ("pr", "issue"):
-            self.assertIn(lib.LABEL_CLAUDE_ONLY, self.fake.called(kind, "edit")[0])
+        for number in (7, 3):
+            self.assertEqual(self.fake.labelled(number), [("+", lib.LABEL_CLAUDE_ONLY)])
 
     def test_cross_review_removes_previous_claude_only_label(self):
         self.labels.append(lib.LABEL_CLAUDE_ONLY)
@@ -994,9 +989,8 @@ class BuilderReviewTest(ReviewCase):
         self.commits.clear()
         self.add_commit("b", "build\n\nGebaut-von: testpartner")
         self.assertEqual(self.record_answer("claude")[0], 0)
-        for kind in ("pr", "issue"):
-            self.assertEqual(self.fake.called(kind, "edit")[0][-2:],
-                             ["--remove-label", lib.LABEL_CLAUDE_ONLY])
+        for number in (7, 3):
+            self.assertEqual(self.fake.labelled(number), [("-", lib.LABEL_CLAUDE_ONLY)])
 
     def test_entirely_partner_built_is_cross_review_for_both_claude_names(self):
         self.base = self.sha
@@ -1009,7 +1003,7 @@ class BuilderReviewTest(ReviewCase):
             self.assertEqual(code, 0, out)
             self.assertEqual(lib.verdict_for(self.pr_comments, self.sha)["pruefer"], "claude")
             self.assertIn("(claude, Commit", self.pr_comments[0])
-            self.assertFalse(self.fake.called("pr", "edit") or self.fake.called("issue", "edit"))
+            self.assertFalse(self.fake.written("/labels"))
 
 
     def test_any_partner_trailer_routes_to_claude_with_or_without_partner_file(self):
@@ -1033,20 +1027,29 @@ class BuilderReviewTest(ReviewCase):
                          "messageBody": "Bericht.\n---\nWeitere Details.\n\nGebaut-von: testpartner"}]
         code, out = self.call("run", "--pr", "7")
         self.assertEqual(code, 12, out)
-        self.assertTrue(self.fake.called("pr", "view", "7", "--json", "headRefOid,commits"))
+        self.assertTrue(self.fake.read("/pulls/7/commits"))
 
     def test_partner_on_later_commit_page(self):
-        self.commits = [{"messageHeadline": "slice", "messageBody": "", "oid": f"{n:040x}"}
-                        for n in range(100)]
-        last = {"messageHeadline": "last slice", "messageBody": "Gebaut-von: codex-alt"}
-        pages = []
-        for commits in (self.commits, [last]):
-            connection = {"nodes": [{"commit": commit} for commit in commits]}
-            pages.append({"data": {"repository": {"pullRequest": {"commits": connection}}}})
-        self.fake.on(["api", "graphql", "--paginate", "--slurp"], pages)
-        code, out = self.call("run", "--pr", "7")
-        self.assertEqual(code, 12, out)
-        self.assertIn("codex-alt", out)
+        for count, source in ((100, "/pulls/7/commits"), (250, "/compare/main%2Fnext\\.\\.\\.")):
+            with self.subTest(count=count):
+                self.set_partner(APPROVE)
+                self.base_ref = "main/next"
+                self.commits = [{"messageHeadline": "slice", "messageBody": "", "oid": f"{n:040x}"} for n in range(count)]
+                self.commits.append({"messageHeadline": "last slice", "messageBody": "Gebaut-von: codex-alt"})
+                code, out = self.call("run", "--pr", "7")
+                self.assertEqual(code, 12, out)
+                self.assertIn("codex-alt", out)
+                self.assertTrue(self.fake.read(source))
+
+    def test_incomplete_commit_list_is_an_error(self):
+        self.set_partner(APPROVE)
+        for commits in ([{"messageHeadline": "old", "messageBody": "", "oid": "b" * 40}], []):
+            with self.subTest(commits=commits):
+                self.fake.pull(lambda: {**self.pr_view(), "commits": commits})
+                code, out = self.call("run", "--pr", "7")
+                self.assertEqual(code, 2, out)
+                self.assertIn("Commitliste", out)
+                self.assertFalse(self.pr_comments or self.issue_comments)
 
 
 class RoundsTest(ReviewCase):
@@ -1058,14 +1061,13 @@ class RoundsTest(ReviewCase):
         self.set_partner(CHANGES)
         self.assertEqual(self.call("run", "--pr", "7")[0], 10)
         self.new_commit(1)
-        self.pr_comments = []  # a restart with a new PR: rounds still count on the issue
+        self.pr_comments, self.number = [], 8  # a restart with a new PR: rounds still count on the issue
         self.assertEqual(self.call("run", "--pr", "8")[0], 10)
         self.new_commit(2)
         code, out = self.call("run", "--pr", "8", "--slice", "1/2", "--pending", "Export")
         self.assertEqual(code, review.STUCK)
         self.assertIn("FESTGEFAHREN", out)
-        labels = [c for c in self.fake.called("issue", "edit") if lib.LABEL_STUCK in c]
-        self.assertTrue(labels)
+        self.assertIn(("+", lib.LABEL_STUCK), self.fake.labelled(3))
         self.new_commit(3)
         self.assertEqual(self.call("run", "--pr", "8")[0], review.STUCK)
 
@@ -1073,13 +1075,15 @@ class RoundsTest(ReviewCase):
         self.issue_comments = [verdict_comment("CHANGES", str(i)) for i in range(3)]
         self.set_partner(APPROVE)
         self.assertEqual(self.call("run", "--pr", "7")[0], review.STUCK)
+        self.fake.write("DELETE ", lambda data, number: (1, "", "gh: Label does not exist (HTTP 404)"))
         self.call("reset", "--issue", "3", "--reason", "Product Owner hat Schnittstelle festgelegt")
+        self.assertIn(("-", lib.LABEL_STUCK), self.fake.labelled(3))
         self.assertEqual(self.call("run", "--pr", "7")[0], 0)
 
     def test_escalate_waits_for_owner(self):
         self.set_partner('{"urteil": "ESCALATE", "funde": [], "frage": "A oder B?"}')
         self.assertEqual(self.call("run", "--pr", "7")[0], 11)
-        self.assertTrue([c for c in self.fake.called("issue", "edit") if lib.LABEL_WAITING in c])
+        self.assertIn(("+", lib.LABEL_WAITING), self.fake.labelled(3))
 
 
 class ClaudeOnlyTest(ReviewCase):
@@ -1087,16 +1091,16 @@ class ClaudeOnlyTest(ReviewCase):
         code, prompt = self.call("prompt", "--pr", "7")
         self.assertEqual(code, 0, prompt)
         args = ("record", "--pr", "7", "--reviewer", "claude")
-        for kind in ("pr", "issue"):
-            with self.subTest(kind=kind):
-                self.fake.on([kind, "edit"], lambda args: (1, "", "Labelfehler"))
+        for number in (7, 3):
+            with self.subTest(number=number):
+                self.fake.write(f"/issues/{number}/labels", lambda data, _: (1, "", "Labelfehler"))
                 with mock.patch("sys.stdin", io.StringIO(signed_answer(prompt))):
                     code, out = self.call(*args)
                 self.assertEqual(code, 2, out)
                 self.assertIn("Labelfehler", out)
                 self.assertEqual(self.pr_comments, [])
                 self.assertEqual(self.issue_comments, [])
-                self.fake.on([kind, "edit"], "")
+                self.fake.write("/labels", {})
         with mock.patch("sys.stdin", io.StringIO(signed_answer(prompt))):
             self.assertEqual(self.call(*args)[0], 0)
         self.assertEqual(len(self.pr_comments), 1)
@@ -1144,7 +1148,7 @@ class ClaudeOnlyTest(ReviewCase):
     def test_record_requires_the_issue_resolved_at_prompt_time(self):
         code, prompt = self.call("prompt", "--pr", "7", "--issue", "42")
         self.assertEqual(code, 0)
-        self.fake.on(["issue", "view", "3"], lambda args: (1, "", "Issue nicht lesbar"))
+        self.fake.issue(lambda repo, number: (1, "", "Issue nicht lesbar") if number == 3 else self.issue_view(repo, number))
         command = ("record", "--pr", "7", "--reviewer", "claude-allein")
         with mock.patch("sys.stdin", io.StringIO(signed_answer(prompt))):
             code, message = self.call(*command)
@@ -1157,7 +1161,8 @@ class ClaudeOnlyTest(ReviewCase):
             code, _ = self.call(*command, "--issue", "42")
         self.assertEqual(code, 0)
         self.assertEqual(lib.verdict_for(self.pr_comments, self.sha)["issue"], 42)
-        self.assertEqual([c[2] for c in self.fake.called("issue", "comment")], ["42"])
+        self.assertEqual([path for path, _ in self.fake.writes if path.endswith("/comments")],
+                         ["POST /issues/7/comments", "POST /issues/42/comments"])
 
     def test_record_without_linked_issue(self):
         self.pr_body = ""
@@ -1356,8 +1361,7 @@ class ClaudeOnlyTest(ReviewCase):
         code, _ = self.call("record", "--pr", "7", "--reviewer", "claude-allein", "--file", str(answer))
         self.assertEqual(code, 0)
         self.assertEqual(lib.verdict_for(self.pr_comments, self.sha)["pruefer"], "claude")
-        labelled = [c for c in self.fake.called("pr", "edit") if lib.LABEL_CLAUDE_ONLY in c]
-        self.assertTrue(labelled)
+        self.assertIn(("+", lib.LABEL_CLAUDE_ONLY), self.fake.labelled(7))
 
     def test_slice_survives_prompt_and_record(self):
         for value in ("1/2", "2/2"):
@@ -1421,7 +1425,7 @@ class ClaudeOnlyTest(ReviewCase):
         git(self.repo, "rebase", "main")
         self.write("kit/known_limits.md", "- Grenze aus der Basis\n- Neue Grenze im PR")
         self.sha = self.commit("change limits")
-        self.fake.on(["pr", "diff"], git(self.repo, "diff", f"{self.base}...{self.sha}"))
+        self.fake.diff(git(self.repo, "diff", f"{self.base}...{self.sha}"))
         with mock.patch.object(review, "__file__", str(self.repo / "kit/review.py")), \
                 mock.patch.object(lib, "_run_impl", self.fake):
             prompt = review.build_prompt(review.Context(self.repo, 7), "GATE: GRÜN")
@@ -1535,6 +1539,12 @@ class ClaudeOnlyTest(ReviewCase):
             code, prompt = self.call("prompt", "--pr", "7")
         self.assertEqual(code, 0, prompt)
         self.assertIn(limits, prompt)
+
+    def test_buffer_comments_stay_out_of_prompt_and_rounds(self):
+        buffer = lib.format_marker(lib.BUFFER_MARK, {"schema": 1, "quelle": "a" * 12, "ereignisse": [{"issue": 3}]})
+        self.assertEqual(review.prompt_comments([f"{buffer}\nZählwerte", "Hinweis"], 1000), "Hinweis")
+        verdict = verdict_comment("CHANGES")
+        self.assertEqual(lib.rounds_used([buffer, verdict, buffer]), lib.rounds_used([verdict]))
 
     def test_comments_at_exact_limit_and_marker_filter(self):
         self.pr_body = "p" * 3000

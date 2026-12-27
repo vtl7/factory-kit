@@ -12,9 +12,80 @@ Solange die Hauptnummer 0 ist, kann jede Nebenversion (0.x) Inkompatibles mitbri
 
 - Der Partner erhält beim Bauen und Prüfen keine Zugangsdaten aus der Umgebung (Tokens, Passwörter, Schlüssel, Anmeldedaten, SSH-Agent, Adressen mit eingebetteten Zugangsdaten) und nie Git-Einstellungen aus der Umgebung (`GIT_CONFIG_COUNT`, `_KEY_*`, `_VALUE_*`, `_PARAMETERS`). Ausnahmen für die übrigen nennt `umgebung_behalten` in `partner.yml`, ohne Eintrag `OPENAI_API_KEY` und `CODEX_API_KEY`. Bau und Prüfung nennen die entfernten Namen. Die Befehle `kontingent` und `claude_kontingent` laufen mit derselben Umgebung.
 
+## 0.7.1 – 2026-12-26
+
+### Behoben
+
+- Bei einem Merge ohne PR-Nummer prüft der Stufen-Hook nicht mehr einen fremden PR, dessen Branch nur gleich heißt. Nach `gh pr checkout` zählt der ausgecheckte PR. Gehört der Branch zu einem anderen Repo, etwa einem Fork, sperrt der Hook und verlangt die Nummer.
+- Die Skripte lesen Listen auch mit einem `gh` vor 2.48, wie es Ubuntu mitliefert.
+- Liegt das Repo auf einem eigenen GitHub-Server, fragen die Skripte diesen, auch wenn `gh` zusätzlich bei github.com angemeldet ist.
+
+## 0.7.0 – 2026-12-26
+
+### Hinzugefügt
+
+- Datensammlung, Scheibe 3, Schritt 1: `fabrik daten sammeln` legt für jedes eingetragene Projekt einen Abzug aus GitHub im Daten-Repo ab: Issues, PRs, Prüfurteile, Reverts und Eingriffe, ohne Titel, Texte und Kontonamen. Projekte mit `daten: aus` werden übersprungen.
+- Der Skill `auftrag` hält jede technische Rettung durch den Product Owner als Kommentar `Eingriff:` am Issue fest.
+- Datensammlung, Scheibe 3, Schritt 2: In einer Cloud-Sitzung hängt das Kit die gepufferten Ereignisse nach jedem Bau- und Prüfschritt als Kommentar ans Issue, ohne Issue an den PR. Das gilt nur in privaten Repos und nur mit `cloud_kommentare: an` in `.fabrik/fabrik.yml`. Ab Werk ist es aus, der Puffer der Cloud-Sitzung wird dann verworfen.
+- Datensammlung, Scheibe 3, Schritt 3: `fabrik daten sammeln` überträgt diese Kommentare ins Daten-Repo und löscht sie nach erfolgreichem Push.
+- `.claude/fabrik/ci.py wait --pr N` wartet auf die CI eines PR und meldet grün, rot, fehlend oder Zeitablauf über den Exitcode. Es ersetzt `gh pr checks --watch`.
+
+### Geändert
+
+- Der Bau öffnet den PR überall gleich als normalen PR statt als Entwurf, denn ein Entwurf lässt sich über REST nicht auf bereit setzen. Den Merge sperrt weiter der Stufen-Hook bis zum `APPROVE`. Projekte, deren CI Entwürfe auslässt, prüfen dadurch jede Scheibe.
+- Bau, Prüfung, Risikostufe, Stufen-Hook und Merge-Prüfung lesen Issues und PRs jetzt über REST (`gh api`) statt über `gh issue` und `gh pr`. In Cloud-Sitzungen ist GraphQL gesperrt, das diese Befehle brauchen. Auch Kommentare, Labels, Issues und PRs schreiben die Skripte jetzt über REST. Die Skills nennen nur noch Befehle über `gh api` (#34).
+- Nennt ein Merge keine PR-Nummer, muss es zum Branch genau einen offenen PR im selben Repo geben. Sonst sperrt der Stufen-Hook und verlangt die Nummer. Das betrifft auch PRs aus Forks.
+- Der Stufen-Hook beurteilt `gh api -X PUT 'repos/{owner}/{repo}/pulls/<PR>/merge'` wie `gh pr merge`. Bisher sperrte er den Aufruf mit Platzhaltern immer. Lässt sich die Adresse nicht lesen, etwa wegen einer Shell-Variablen, sperrt er.
+- Der Stufen-Hook sperrt Auto-Merge über die Cloud-Route `…/pulls/<PR>/ccr/auto_merge` immer.
+
+### Behoben
+
+- Lange Listen werden vollständig gelesen: Dateien, Kommentare, Prüfläufe und Commits eines PR. Fehlt ein Teil, bricht das Skript ab, statt mit dem Rest weiterzurechnen.
+- Gibt es zum selben Commit mehrere Läufe des Gates, zählt der neueste.
+- Der Stufen-Hook erkennt das Ziel-Repo beim Merge in jeder Schreibweise: `--repo=…`, `-R…`, vor `merge`, nach einem Zeilenumbruch mit `\` und über `GH_REPO`. Bisher prüfte er dann den PR mit derselben Nummer im aktuellen Repo oder übersah den Merge.
+
+## 0.6.1 – 2026-12-26
+
+### Hinzugefügt
+
+- Selbsttest der Datensammlung (`.claude/fabrik/selbsttest.py`). Das Gate startet ihn, sobald sich etwas unter `.claude/fabrik/` ändert, und wird bei einem Fehler rot. Er prüft ohne echten Versand: `daten: aus`, kein Freitext, kein Versand an öffentliche oder nicht prüfbare Ziele, der Puffer bleibt bei fehlgeschlagenem Push. In der CI kommt das Gate aus dem Basiszweig. Beim Update auf diese Version läuft der Selbsttest dort deshalb noch nicht. Von Hand: `python3 .claude/fabrik/selbsttest.py`.
+
+### Behoben
+
+- Eine sehr große Ganzzahl in einem gepufferten Ereignis blockiert den Versand und `usage.py uebernehmen` nicht mehr. Zahlen über 2^53 − 1 lehnt der Formatprüfer ab, der Eintrag landet in `abgelehnt.jsonl`.
+
+## 0.6.0 – 2026-12-26
+
+### Hinzugefügt
+
+- Datensammlung, Scheibe 1: Zu jedem Eintrag im Nutzungsprotokoll entsteht ein geprüftes Ereignis ohne Freitext unter `~/.fabrik/puffer/`, getrennt je Projekt. Bau- und Prüfläufe tragen ihre Dauer, Bauläufe auch die Scheibe. `daten: aus` in `.fabrik/fabrik.yml` schaltet ihn ab.
+- `usage.py uebernehmen` überträgt ältere Einträge des aktuellen Projekts aus `usage.jsonl` in den Puffer.
+- Datensammlung, Scheibe 2: `fabrik daten einrichten` legt ein eigenes privates Daten-Repo an oder prüft es, `fabrik daten senden` überträgt den Puffer, `fabrik daten status` zeigt den Stand. `fabrik init` trägt das Projekt ein. Ist ein Daten-Repo eingerichtet, senden Bau und Prüfung am Ende von selbst. Ohne Einrichtung wird nichts gesendet.
+
+## 0.5.5 – 2026-12-25
+
+### Hinzugefügt
+
+- Konzept für die projektübergreifende Datensammlung mit Dashboard (`docs/datensammlung.md`). Noch nicht gebaut.
+
+### Geändert
+
+- Die erste Woche gilt als bestanden, der Funktionsstopp ist aufgehoben.
+- Arbeitsregeln (`AGENTS.md`): Quellenangaben dürfen die Urheber öffentlicher Vorträge und Texte nennen.
+
+### Behoben
+
+- Wird ein Codex-Prüflauf mit Strg+C abgebrochen, zählt sein bis dahin gemeldeter Verbrauch zum Budget des Auftrags.
+
+## 0.5.4 – 2026-12-25
+
 ### Geändert
 
 - Skill `abnahme`: Ein Vorfall wird erst eingeordnet und diagnostiziert, dann gemeldet. Ein fehlgeschlagenes Verify wird genau einmal wiederholt, Ship nie. Bei abgebrochenem Ship, endgültig rotem Verify oder falschen Daten bleibt das Auftrags-Issue offen. Das Vorfall-Issue nennt genau einen vorgeschlagenen nächsten Schritt. In Issues und Kommentare kommen keine Rohausgaben.
+
+### Behoben
+
+- Kennt der Anbieter ein Modell aus `partner.yml` nicht mehr, melden Bau und Prüfung das klar. Bei Codex nennen sie die verfügbaren Modelle.
 
 ## 0.5.3 – 2026-12-24
 

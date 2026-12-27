@@ -201,7 +201,8 @@ class PartnerEnvTest(unittest.TestCase):
                     "GIT_CONFIG_VALUE_0": "demo:wert@example.com:8080"}
 
     def test_git_settings_are_removed_as_a_whole(self):
-        plain = {"GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1"}
+        plain = {"GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1",
+                 "GIT_CONFIG_COUNTER": "1", "GIT_CONFIG_PARAMETERS_FILE": "/x"}
         env = {**self.GIT_SETTINGS, "GIT_CONFIG_PARAMETERS": "'user.name=a'", **plain}
         self.assertEqual(lib.partner_env({"name": "p"}, env),
                          (plain, ["GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_PARAMETERS",
@@ -215,7 +216,8 @@ class PartnerEnvTest(unittest.TestCase):
         secret = {"HTTP_AUTHORIZATION": "Bearer wert", "HTTP_PROXY_AUTHORIZATION": "Basic wert",
                   "DEMO_HEADER": "Bearer wert", "HEADER": "X-API-Key: demo", "HEADER_LOWER": "x-api-key:demo",
                   "HEADER_SLASH": "X-API-Key: /w==", "HEADER_TIGHT": "X-API-Key://8=",
-                  "HEADERS": "Accept: text/plain\nPrivate-Token: demo", "OPTIONS": '{"api_key": "demo"}', "SSHPASS": "x",
+                  "HEADERS": "Accept: text/plain\nPrivate-Token: demo", "OPTIONS": '{"api_key": "demo"}',
+                  "HEADERS_JSON": '{"Authorization": "Bearer demo"}', "HEADERS_PY": "{'Authorization' : 'Basic demo'}", "SSHPASS": "x",
                   "SIGNING_PRIVATE_KEY_PEM": "x",
                   "DEMO_PEM": "BEGIN DEMO PRIVATE KEY"}
         plain = {"GIT_AUTHOR_EMAIL": "a@example.com", "AUTHORS": "a", "NOTE": "for the bearer", "SEARCH_PATH": "/opt/my-token:/bin",
