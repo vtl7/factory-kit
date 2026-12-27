@@ -10,6 +10,8 @@ Solange die Hauptnummer 0 ist, kann jede Nebenversion (0.x) Inkompatibles mitbri
 
 ### Hinzugefügt
 
+- Gleichheitsprobe im Gate: Ohne Verhaltensänderung führt das Gate den Befehl `equivalence` aus `.fabrik/fabrik.yml` auf der Merge-Base und auf dem neuen Stand aus, beide in frischen Worktrees ohne `node_modules` und `.venv` und mit einer kleinen festen Umgebung. Abhängigkeiten und Variablen richtet der Befehl selbst ein. Endet er auf einem Stand nicht mit Exitcode 0 oder weicht die Ausgabe ab, ist das Gate rot und zeigt den Unterschied. Der Befehl kommt wie `check` aus dem Basiszweig. Ohne Eintrag ändert sich nichts.
+- Skills `auftrag` und `bauen` kennen die Gleichheitsprobe als Beleg. Sie darf nicht mit `--behavior-change` umgangen werden.
 - Der Partner erhält beim Bauen und Prüfen keine Zugangsdaten aus der Umgebung (Tokens, Passwörter, Schlüssel, Anmeldedaten, SSH-Agent, Adressen mit eingebetteten Zugangsdaten) und nie Git-Einstellungen aus der Umgebung (`GIT_CONFIG_COUNT`, `_KEY_*`, `_VALUE_*`, `_PARAMETERS`). Ausnahmen für die übrigen nennt `umgebung_behalten` in `partner.yml`, ohne Eintrag `OPENAI_API_KEY` und `CODEX_API_KEY`. Bau und Prüfung nennen die entfernten Namen. Die Befehle `kontingent` und `claude_kontingent` laufen mit derselben Umgebung.
 
 ## 0.7.1 – 2026-12-26

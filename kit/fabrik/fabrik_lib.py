@@ -51,6 +51,7 @@ DEFAULTS = {
     "protected_paths": [],
     "ship": None,
     "verify": None,
+    "equivalence": None,
     "main_branch": "main",
     "timeout_s": 1800,
     "risk": {},

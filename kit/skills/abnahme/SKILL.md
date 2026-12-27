@@ -41,7 +41,7 @@ Dieser Abschnitt gilt auch, wenn ein Vorfall erst später auffällt.
 ## Belege abgleichen
 
 16. Lies den Belegvertrag im Issue.
-17. Gehe Kriterium für Kriterium durch und nenne den Beleg: Test, Prüfbefehl mit Exitcode, Verify mit Exitcode, Bildschirmfoto.
+17. Gehe Kriterium für Kriterium durch und nenne den Beleg: Test, Prüfbefehl mit Exitcode, Gleichheitsprobe aus der Gate-Ausgabe, Verify mit Exitcode, Bildschirmfoto.
 18. Nur Belege, die es wirklich gibt. Nichts schätzen, nichts als belegt ausgeben, was nicht lief.
 19. Fehlt ein Beleg, ist das ein Hinweis im Bericht, keine Sperre und kein Grund, neu zu bauen. Ein auch beim zweiten Mal rotes Verify ist kein fehlender Beleg, sondern ein Vorfall.
 20. Ist ein Kriterium als „Abnahme durch den Product Owner“ markiert, frage ihn im Leitstand und warte auf seine Antwort.

@@ -55,6 +55,12 @@ class SkillTest(unittest.TestCase):
         self.assertIn("--eskalation", (KIT / "skills/bauen/SKILL.md").read_text())
         self.assertIn("Modell für den Subagenten", (KIT / "skills/pruefen/SKILL.md").read_text())
 
+    def test_equivalence_probe_in_skills(self):
+        read = lambda name: (KIT / "skills" / name / "SKILL.md").read_text(encoding="utf-8")  # noqa: E731
+        self.assertIn("Gleichheitsprobe", read("auftrag"))
+        self.assertIn("Nie `--behavior-change` setzen, um die Probe zu umgehen", read("bauen"))
+        self.assertIn("Gleichheitsprobe aus der Gate-Ausgabe", read("abnahme"))
+
     def test_incident_triage_in_acceptance_skill(self):
         acceptance = (KIT / "skills/abnahme/SKILL.md").read_text(encoding="utf-8")
         for part in ("Bricht Ship ab: nicht wiederholen", "auch nach einem abgebrochenen Ship",
