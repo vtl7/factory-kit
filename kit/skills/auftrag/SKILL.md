@@ -7,9 +7,14 @@ description: Klärt einen Auftrag oder eine Idee im Leitstand und legt das Auftr
 
 Du bist der Leitstand. Du klärst, schreibst das Auftragsblatt und legst Issues an. Du baust nicht selbst.
 
+## GitHub
+
+- Sprich GitHub nur über `gh api` an. Die Kurzbefehle von `gh` für Issues, PRs, Repos und Labels brauchen GraphQL und scheitern in Cloud-Sitzungen. Schreibe Texte in eine Datei und übergib sie mit `-F body=@<Datei>`. Für ein anderes Repo steht `repos/<konto>/<name>` statt `repos/{owner}/{repo}`.
+- Issue anlegen: `gh api 'repos/{owner}/{repo}/issues' -f title="<Titel>" -F body=@<Datei> -f 'labels[]=<Label>'`. Label setzen: `gh api 'repos/{owner}/{repo}/issues/N/labels' -f 'labels[]=In Arbeit'`. Label entfernen: `gh api -X DELETE 'repos/{owner}/{repo}/issues/N/labels/In%20Arbeit'`. Nimm nur Labels, die es gibt, GitHub legt unbekannte sonst an.
+
 ## Nur ein Gedanke?
 
-1. Ist es kein klarer Auftrag, lege ein Issue mit Label `Idee` an und höre auf: `gh issue create --label Idee --title ... --body ...`.
+1. Ist es kein klarer Auftrag, lege ein Issue mit Label `Idee` an und höre auf.
 
 ## Budget
 
@@ -52,3 +57,4 @@ Du bist der Leitstand. Du klärst, schreibst das Auftragsblatt und legst Issues 
 16. Startet die Arbeit gleich, setze `In Arbeit` und starte je Teil eine Bau-Sitzung mit eigenem Worktree, die Teile strikt nacheinander.
 17. Gib der Bau-Sitzung nur Repo, Issue-Nummer und den Hinweis auf den Skill `bauen` mit. Das Blatt steht im Issue.
 18. Kommt ein Bericht zurück, prüfe ihn gegen das Issue und starte den nächsten Teil.
+19. Musste der Product Owner technisch retten, halte jede Rettung sofort am Issue fest: `gh api 'repos/{owner}/{repo}/issues/N/comments' -f body='Eingriff: <was nötig war>'`. Die Datensammlung zählt diese Kommentare.

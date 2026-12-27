@@ -34,7 +34,7 @@ Die Fabrik scheiterte selten am Produktcode, sondern an ihren eigenen Übergaben
 - **Drei Runden je Auftrag, auch über Neustarts:** Gezählt wird jedes Urteil `CHANGES` oder `ESCALATE` am Issue. Nach der dritten Runde heißt der Auftrag „Festgefahren“: genau eine fachliche Frage an den Product Owner, Diagnose in höchstens 30 Zeilen. Zurückgesetzt wird nur mit neuer Voraussetzung. `CHANGES` oder `ESCALATE` führt nie zum Merge, auch nicht auf Wunsch des Product Owners. Behebbare Funde werden im selben Auftrag korrigiert und mit neuem Commit neu geprüft. Ist der Auftrag festgefahren, ändert ihn der Product Owner oder verwirft den PR. Ohne neuen Diff gibt es keine neue Prüfung.
 - **Issue erst nach Abnahme schließen.** Hält eine Sitzung an, schreibt sie einen Übergabe-Kommentar: Commit, PR, letzter Beleg, genau nächster Schritt.
 - **Vorfall heißt Fehler:** Erwartetes Warten auf den Product Owner ist Status, kein Vorfall.
-- **Erst einordnen, dann melden:** Vor einem Vorfall wird Verify einmal wiederholt, Ship nie. Ist es dann grün, ist es Rauschen und nur ein Hinweis. Sonst nennt das Vorfall-Issue Diagnose und genau einen vorgeschlagenen nächsten Schritt. Der Product Owner soll eine fertige Entscheidung vorfinden, keinen roten Lauf.
+- **Erst einordnen, dann melden:** Ein fehlgeschlagenes Verify wird genau einmal wiederholt, Ship nie. Ist Verify dann grün, war nur dieser Fehlschlag Rauschen und wird ein Hinweis. Ein abgebrochenes Ship, ein auch beim zweiten Mal rotes Verify und falsche Daten sind immer ein Vorfall, und das Auftrags-Issue bleibt offen. Das Vorfall-Issue nennt Diagnose und genau einen vorgeschlagenen nächsten Schritt, ohne Rohausgaben. Der Product Owner soll eine fertige Entscheidung vorfinden, keinen roten Lauf.
 
 ## Modelle und Kontingent
 
@@ -56,7 +56,7 @@ Das Risiko-Skript stuft nach Pfaden ein. Die Kategorien stehen im Kit, ein Proje
 | T2 | Migration, neue Abhängigkeit, CI und Deploy, Kit-Dateien | eine Rückfrage |
 | T3 | Auth und Secrets, Zahlungen, Rechte, Löschen sensibler Daten | immer eine Rückfrage |
 
-Der Stufen-Hook (PreToolUse auf Bash) zielt auf `gh pr merge`, den Merge über die API, `git push` nach `main` und den Ship-Befehl aus `.fabrik/fabrik.yml`. Ohne Prüfurteil sperrt er auf jeder Stufe, ebenso bei `CHANGES` und `ESCALATE`. Er wirkt nur in Sitzungen, die im Projekt-Repo gestartet sind. Nachts kann niemand bestätigen, eine Rückfrage wird dann abgelehnt und der Lauf macht mit dem nächsten Issue weiter.
+Der Stufen-Hook (PreToolUse auf Bash) zielt auf `gh pr merge`, den Merge über die API, `git push` nach `main` und den Ship-Befehl aus `.fabrik/fabrik.yml`. Auto-Merge über die Cloud-Route sperrt er immer. Ohne Prüfurteil sperrt er auf jeder Stufe, ebenso bei `CHANGES` und `ESCALATE`. Er wirkt nur in Sitzungen, die im Projekt-Repo gestartet sind. Nachts kann niemand bestätigen, eine Rückfrage wird dann abgelehnt und der Lauf macht mit dem nächsten Issue weiter.
 
 ## Ergebnisse der Proben (18. November, privates Wegwerf-Repo)
 
@@ -89,13 +89,11 @@ Der Stufen-Hook (PreToolUse auf Bash) zielt auf `gh pr merge`, den Merge über d
 
 Die Liste steht in [`kit/fabrik/known_limits.md`](kit/fabrik/known_limits.md). `fabrik init` installiert sie nach `.claude/fabrik/`, und `review.py` gibt sie jedem Prüfer als bekannte Grenzen mit, die kein Fund sind.
 
-## Umfang des Kerns und Funktionsstopp
+## Umfang des Kerns und Ausbau
 
 Im Kern: die vier Skills, Gate, Risiko, Stufen-Hook, Prüf-Skript mit Partner und Rundenzähler, CI-Workflow mit Gate und Merge-Prüfung, `fabrik init` und `fabrik setup`.
 
-Später, erst nach bestandener erster Woche: Router nach Kontingent, mehrere Partner, Statusseite, `fabrik update`, Wartungs-Sweep, Rückblick, Wartbarkeit mit Sperrklinke.
-
-Während der Einführung wird am Kit nur behoben, was eine Lieferung blockiert. Alles andere sammelt der Rückblick.
+Die erste Woche gilt seit dem 29. November 2026 als bestanden, der Funktionsstopp ist aufgehoben. Als Erstes kommt die projektübergreifende Datensammlung mit einem Dashboard, das man einschalten kann. Es deckt Statusseite und Rückblick ab: [`docs/datensammlung.md`](docs/datensammlung.md). Danach in offener Reihenfolge: Router nach Kontingent, mehrere Partner, `fabrik update`, Wartungs-Sweep, Wartbarkeit mit Sperrklinke.
 
 ## Abbruchkriterien
 

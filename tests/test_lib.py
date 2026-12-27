@@ -197,20 +197,32 @@ class PartnerEnvTest(unittest.TestCase):
         env = {"HTTPS_PROXY": "demo:wert@example.com:8080", "http_proxy": "demo@example.com", "NO_PROXY": "example.com"}
         self.assertEqual(lib.partner_env({"name": "p"}, env), ({"NO_PROXY": "example.com"}, ["HTTPS_PROXY", "http_proxy"]))
 
-    def test_git_settings_stay_complete(self):
-        settings = [("url.https://wert@example.com/.insteadOf", "https://example.com/"), ("user.name", "a"),
-                    ("http.extraHeader", "AUTHORIZATION: basic wert"), ("remote.o.url", "https://u:p@example.com/r"),
-                    ("test.value", "b")]
-        env = {"GIT_CONFIG_COUNT": str(len(settings))}
-        for index, (key, value) in enumerate(settings):
-            env[f"GIT_CONFIG_KEY_{index}"], env[f"GIT_CONFIG_VALUE_{index}"] = key, value
-        kept, removed = lib.partner_env({"name": "p"}, env)
-        self.assertEqual(removed, ["GIT_CONFIG_VALUE_0", "GIT_CONFIG_VALUE_2", "GIT_CONFIG_VALUE_3"])
-        self.assertEqual(kept, {"GIT_CONFIG_COUNT": "2", "GIT_CONFIG_KEY_0": "user.name", "GIT_CONFIG_VALUE_0": "a",
-                                "GIT_CONFIG_KEY_1": "test.value", "GIT_CONFIG_VALUE_1": "b"})
-        done = subprocess.run(["git", "config", "--get", "test.value"], capture_output=True, text=True,
-                              env={"PATH": os.environ["PATH"], **kept})
-        self.assertEqual((done.returncode, done.stdout), (0, "b\n"))
+    GIT_SETTINGS = {"GIT_CONFIG_COUNT": "+1", "GIT_CONFIG_KEY_0": "http.proxy",
+                    "GIT_CONFIG_VALUE_0": "demo:wert@example.com:8080"}
+
+    def test_git_settings_are_removed_as_a_whole(self):
+        plain = {"GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1",
+                 "GIT_CONFIG_COUNTER": "1", "GIT_CONFIG_PARAMETERS_FILE": "/x"}
+        env = {**self.GIT_SETTINGS, "GIT_CONFIG_PARAMETERS": "'user.name=a'", **plain}
+        self.assertEqual(lib.partner_env({"name": "p"}, env),
+                         (plain, ["GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_PARAMETERS",
+                                  "GIT_CONFIG_VALUE_0"]))
+
+    def test_git_settings_cannot_be_kept(self):
+        env = {**self.GIT_SETTINGS, "GIT_CONFIG_PARAMETERS": "'user.name=a'", "GIT_CONFIG_KEY_00": "user.name"}
+        self.assertEqual(lib.partner_env({"name": "p", "umgebung_behalten": list(env)}, env), ({}, sorted(env)))
+
+    def test_removes_headers_and_private_keys(self):
+        secret = {"HTTP_AUTHORIZATION": "Bearer wert", "HTTP_PROXY_AUTHORIZATION": "Basic wert",
+                  "DEMO_HEADER": "Bearer wert", "HEADER": "X-API-Key: demo", "HEADER_LOWER": "x-api-key:demo",
+                  "HEADER_SLASH": "X-API-Key: /w==", "HEADER_TIGHT": "X-API-Key://8=",
+                  "HEADERS": "Accept: text/plain\nPrivate-Token: demo", "OPTIONS": '{"api_key": "demo"}',
+                  "HEADERS_JSON": '{"Authorization": "Bearer demo"}', "HEADERS_PY": "{'Authorization' : 'Basic demo'}", "SSHPASS": "x",
+                  "SIGNING_PRIVATE_KEY_PEM": "x",
+                  "DEMO_PEM": "BEGIN DEMO PRIVATE KEY"}
+        plain = {"GIT_AUTHOR_EMAIL": "a@example.com", "AUTHORS": "a", "NOTE": "for the bearer", "SEARCH_PATH": "/opt/my-token:/bin",
+                 "LIMITS": "max-tokens: 5"}
+        self.assertEqual(lib.partner_env({"name": "p"}, {**secret, **plain}), (plain, sorted(secret)))
 
     def test_keep_list_replaces_default(self):
         env, removed = lib.partner_env({"name": "p", "umgebung_behalten": ["GH_TOKEN"]}, self.ENV)

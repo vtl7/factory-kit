@@ -33,12 +33,15 @@ import secrets
 import shlex
 import subprocess
 import sys
+import time
 from contextlib import contextmanager
 from functools import cached_property
 from pathlib import Path
+from urllib.parse import quote
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import codex_guard  # noqa: E402
+import daten  # noqa: E402
 import fabrik_lib as lib  # noqa: E402
 import risk  # noqa: E402
 import usage  # noqa: E402
@@ -186,25 +189,16 @@ def diff_base(info):
 
 
 def pr_revision(root, pr):
-    data = lib.gh_json(["pr", "view", str(pr), "--json", "headRefOid,commits"], cwd=root)
-    if not isinstance(data, dict) or not isinstance(data.get("commits"), list):
-        raise lib.FabrikError("Commitliste des PR fehlt.")
-    head = data["headRefOid"]
-    commits = data["commits"]
-    if len(commits) == 100 and commits[-1].get("oid") != head:
-        # gh pr view liefert nur die ersten 100 Commits.
-        query = """query($owner: String!, $repo: String!, $pr: Int!, $endCursor: String) {
-          repository(owner: $owner, name: $repo) {
-            pullRequest(number: $pr) { commits(first: 100, after: $endCursor) {
-              nodes { commit { oid messageHeadline messageBody } }
-              pageInfo { hasNextPage endCursor }
-            } }
-          }
-        }"""
-        pages = lib.gh_json(["api", "graphql", "--paginate", "--slurp", "-f", f"query={query}",
-                             "-F", "owner={owner}", "-F", "repo={repo}", "-F", f"pr={pr}"], cwd=root)
-        commits = [node["commit"] for page in pages
-                   for node in page["data"]["repository"]["pullRequest"]["commits"]["nodes"]]
+    """(head, commits) of the PR, oldest commit first."""
+    data = lib.pull(pr, cwd=root)
+    head, repo = data["head"]["sha"], lib.repo_of(data.get("html_url"))
+    commits = lib.rest_list(f"/pulls/{data['number']}/commits", repo, cwd=root)
+    if len(commits) < data["commits"]:
+        # Die Commitliste eines PR endet bei 250, der Vergleich mit dem Basiszweig nicht.
+        commits = lib.rest_list(f"/compare/{quote(data['base']['ref'], safe='')}...{head}", repo, "commits", cwd=root)
+    commits = [{"oid": entry["sha"], "message": entry["commit"]["message"]} for entry in commits]
+    if len(commits) != data["commits"] or head not in [commit["oid"] for commit in commits]:
+        raise lib.FabrikError("Commitliste des PR ist unvollständig oder hat sich gerade geändert. Bitte erneut prüfen.")
     return head, commits
 
 
@@ -213,7 +207,7 @@ class Context:
 
     def __init__(self, root, pr, issue=None):
         self.root = root
-        self.info = lib.pr_info(pr, cwd=root, fields=lib.PR_FIELDS + ",baseRefOid")
+        self.info = lib.pr_info(pr, cwd=root)
         self.pr = self.info["number"]
         self.explicit_issue = issue
         self.issue = lib.resolve_issue(issue, self.info["body"])
@@ -247,7 +241,7 @@ class Context:
         _, commits = self.revision
         for commit in commits:
             names = []
-            for line in commit["messageBody"].splitlines():
+            for line in commit["message"].splitlines()[1:]:
                 match = re.fullmatch(r"gebaut-von\s*[:=](.*)", line.strip().casefold())
                 if match:
                     names.append(match.group(1).strip() or "(unbekannt)")
@@ -258,8 +252,7 @@ class Context:
     def issue_info(self):
         if not self.issue:
             return {}
-        return lib.gh_json(["issue", "view", str(self.issue), "--json", "comments,labels"],
-                           cwd=self.root) or {}
+        return {**lib.issue_data(self.issue, cwd=self.root), "comments": lib.comment_list(self.issue, cwd=self.root)}
 
     @cached_property
     def order_sheet(self):
@@ -280,11 +273,10 @@ class Context:
         if reviewer == "claude" and None in self.builders:
             self.label(label)
             return
-        issue_labels = [entry["name"] for entry in self.issue_info.get("labels", [])]
-        for kind, number, labels in (("pr", self.pr, self.info["labels"]),
-                                     ("issue", self.issue, issue_labels)):
+        issue_labels = self.issue_info.get("labels", [])
+        for number, labels in ((self.pr, self.info["labels"]), (self.issue, issue_labels)):
             if label in labels:
-                lib.gh([kind, "edit", str(number), "--remove-label", label], cwd=self.root)
+                lib.change_labels(number, remove=[label], cwd=self.root)
 
     def already_reviewed(self):
         """Verdict for this commit, unless its order sheet, PR text or issue changed since."""
@@ -295,12 +287,9 @@ class Context:
         return verdict
 
     def label(self, *labels):
-        for kind, number in (("pr", self.pr), ("issue", self.issue)):
+        for number in (self.pr, self.issue):
             if number:
-                args = [kind, "edit", str(number)]
-                for label in labels:
-                    args += ["--add-label", label]
-                lib.gh(args, cwd=self.root)
+                lib.change_labels(number, labels, cwd=self.root)
 
 
 def check_preconditions(ctx):
@@ -350,7 +339,7 @@ def truncate(text, limit):
 
 def prompt_comments(bodies, limit):
     comments = [truncate(body, 2000) for body in bodies
-                if body and not lib._markers([body], lib.VERDICT_MARK)]
+                if body and not any(lib._markers([body], mark) for mark in (lib.VERDICT_MARK, lib.BUFFER_MARK))]
     separator = "\n\n"
     size = sum(len(comment) + len(separator) for comment in comments) - len(separator)
     if size > limit:
@@ -429,7 +418,7 @@ def prompt_diff(ctx, slice_spec=None, pending_digest=None):
             change = lib.git(["diff", f"{sha}..{head}"], cwd=ctx.root)
             return f"## Änderung seit der Vorrunde (Commit {sha[:7]})", context, change
         break
-    return f"## Diff (PR #{ctx.pr}, Commit {head[:7]})", "", lib.gh(["pr", "diff", str(ctx.pr)], cwd=ctx.root)
+    return f"## Diff (PR #{ctx.pr}, Commit {head[:7]})", "", lib.pull_diff(ctx.pr, cwd=ctx.root)
 
 
 def build_prompt(ctx, gate_text, slice_spec=None, pending=None, review_id=None):
@@ -478,7 +467,7 @@ def build_prompt(ctx, gate_text, slice_spec=None, pending=None, review_id=None):
 
 def check_unchanged(ctx, sheet_hash):
     """Refuse the verdict if head, base, issue or review basis changed since the prompt."""
-    current = lib.pr_info(ctx.pr, cwd=ctx.root, fields="headRefOid,baseRefOid,baseRefName,body")
+    current = lib.pr_info(ctx.pr, cwd=ctx.root, parts=())
     if current["head_sha"] != ctx.info["head_sha"]:
         raise lib.FabrikError("Der PR-Commit hat sich während der Prüfung geändert. Bitte erneut prüfen.")
     if diff_base(current) != diff_base(ctx.info):
@@ -509,14 +498,14 @@ def record(ctx, answer, reviewer, slice_spec, stage, sheet_hash, pending_digest)
     ctx.update_review_label(reviewer)
     stuck = answer["urteil"] != "APPROVE" and rounds >= lib.MAX_ROUNDS
     check_unchanged(ctx, sheet_hash)  # again: the label calls above take time
-    lib.gh(["pr", "comment", str(ctx.pr), "--body", f"{marker_line}\n{body}"], cwd=ctx.root)
+    lib.add_comment(ctx.pr, f"{marker_line}\n{body}", cwd=ctx.root)
     if ctx.issue:
-        command = ["gh", "issue", "comment", str(ctx.issue), "--body",
-                   f"{marker_line}\nPrüfurteil {answer['urteil']} "
-                   f"zu PR #{ctx.pr} ({reviewer}, Runde {rounds})."]
+        note = f"{marker_line}\nPrüfurteil {answer['urteil']} zu PR #{ctx.pr} ({reviewer}, Runde {rounds})."
         try:
-            lib.gh(command[1:], cwd=ctx.root)
+            lib.add_comment(ctx.issue, note, cwd=ctx.root)
         except lib.FabrikError as exc:
+            command = ["gh", "api", *lib.own_host(ctx.root), "--method", "POST",
+                       f"repos/{{owner}}/{{repo}}/issues/{ctx.issue}/comments", "-f", f"body={note}"]
             # The PR already carries the verdict, so a second run would stop at exit 5.
             print(f"Das Urteil steht am PR, der Eintrag am Issue fehlt ({exc}). Ohne ihn zählt die "
                   f"Runde nicht. Bitte genau so nachtragen:\n{shlex.join(command)}")
@@ -617,14 +606,19 @@ def run_partner(root, partner, role, stage, prompt, quota, issue, pr=None, name=
     usage.log(root, "lauf_start", partner["name"], role, quota, model, stage, issue, pr, "starten",
               extra=extra)
     outcome = "abgebrochen"
+    started = time.monotonic()
+
+    def account(report):
+        extra.update({key: report[key] for key in
+                      ("tokens", "punkte", "punkte_untergrenze", "sitzungen", "ueberschritten")})
+
     try:
         if guarded:
             result, report = codex_guard.run(command, root, prompt, PARTNER_TIMEOUT_S, caps["tokens"],
                                              point_limit, quota["fenster_5h"], env=env)
             if seen is not None:
                 seen.update(report)
-            extra.update({key: report[key] for key in
-                          ("tokens", "punkte", "punkte_untergrenze", "sitzungen", "ueberschritten")})
+            account(report)
             outcome = (f"verworfen: {report['verworfen']}" if report["verworfen"]
                        else f"Exitcode {result[0]}")
         else:
@@ -636,10 +630,15 @@ def run_partner(root, partner, role, stage, prompt, quota, issue, pr=None, name=
         stdout = (exc.stdout or b"").decode(errors="replace")
         stderr = (exc.stderr or b"").decode(errors="replace")
         result = (ERROR, stdout, f"{stderr}\nZeitlimit von {exc.timeout} Sekunden erreicht.")
+    except KeyboardInterrupt as exc:
+        if getattr(exc, "report", None):
+            account(exc.report)
+        raise
     finally:
+        duration = round(time.monotonic() - started, 1)
         final_quota = partner_quota(partner, root)
         usage.log(root, "lauf_ende", partner["name"], role, final_quota, model, stage, issue, pr, outcome,
-                  extra=extra)
+                  extra=extra, duration=duration)
     if report:
         tokens = report["tokens"] or {}
         print(f"Verbrauch: {tokens.get('eingabe', '?')} Token Eingabe, {tokens.get('ausgabe', '?')} "
@@ -652,6 +651,10 @@ def run_partner(root, partner, role, stage, prompt, quota, issue, pr=None, name=
         if report["ueberschritten"]:
             print(f"Obergrenze überschritten: {report['ueberschritten']}. Der Lauf war schon fertig, "
                   "sein Urteil zählt.")
+    if result[0]:
+        hint = codex_guard.model_hint(partner, model, stage, result[2])
+        if hint:
+            print(hint)
     return (*result, final_quota)
 
 
@@ -761,13 +764,16 @@ def cmd_free(root, name, stage):
     if lib.git(["status", "--porcelain"], cwd=root).strip():
         print("Nicht committete Änderungen. Erst committen, damit die nächste Runde nur das Neue prüft.")
         return ERROR
+    prompt = sys.stdin.read(MAX_DESIGN_CHARS)
+    order = hashlib.sha256(prompt.encode("utf-8")).hexdigest()[:16]
+    # A changed order can concern earlier changes: check everything, not only the new commits.
+    same_order = order == state.get("auftrag")
     head = lib.git(["rev-parse", "HEAD"], cwd=root).strip()
-    if head == state.get("sha"):
+    if same_order and head == state.get("sha"):
         print(f"Kein neuer Commit seit der letzten Runde ({head[:7]}). Keine neue Prüfung.")
         return NO_NEW_DIFF
-    prompt = sys.stdin.read(MAX_DESIGN_CHARS)
     previous = state.get("sha")
-    if previous and len(state["antwort"]) <= MAX_FINDINGS_CHARS:
+    if same_order and previous and len(state["antwort"]) <= MAX_FINDINGS_CHARS:
         code, _, _ = lib.run(["git", "merge-base", "--is-ancestor", previous, head], cwd=root)
         if code == 0:
             prompt = (f"Folgerunde. Prüfe nur die Änderung seit der letzten Runde (git diff {previous}..{head}) "
@@ -802,7 +808,7 @@ def cmd_free(root, name, stage):
             return blocked
         print(f"Prüfung fehlgeschlagen (Exitcode {code}): {err.strip()[-500:]}")
         return ERROR
-    save({"sha": head, "antwort": out})
+    save({"sha": head, "antwort": out, "auftrag": order})
     print(out)
     return 0
 
@@ -952,8 +958,11 @@ def cmd_status(ctx):
 def cmd_reset(root, issue, reason):
     body = (f"{lib.format_marker(lib.RESET_MARK, {'grund': reason})}\n"
             f"Runden zurückgesetzt. Neue Voraussetzung: {reason}")
-    lib.gh(["issue", "comment", str(issue), "--body", body], cwd=root)
-    lib.run(["gh", "issue", "edit", str(issue), "--remove-label", lib.LABEL_STUCK], cwd=root)
+    lib.add_comment(issue, body, cwd=root)
+    try:
+        lib.change_labels(issue, remove=[lib.LABEL_STUCK], cwd=root)
+    except lib.FabrikError as exc:
+        print(f"Label {lib.LABEL_STUCK} bitte von Hand entfernen ({exc}).")
     usage.log(root, "zuruecksetzen", "kit", "budget", lib.parse_quota(""), issue=issue,
               extra={"auftrag": f"#{issue}"})
     print(f"Runden für Issue #{issue} zurückgesetzt.")
@@ -991,16 +1000,18 @@ def main(argv=None):
     try:
         root = lib.repo_root()
         if args.cmd == "design":
-            with usage.review_slot():
+            with daten.sending(root), usage.review_slot():
                 return cmd_design(root, args.issue, args.auftrag)
         if args.cmd == "frei":
-            with usage.review_slot():
+            with daten.sending(root), usage.review_slot():
                 return cmd_free(root, args.auftrag, "tief" if args.tief else "standard")
         if args.cmd == "reset":
-            return cmd_reset(root, args.issue, args.reason)
+            # A running review must finish first: its round and points belong before the reset.
+            with usage.review_slot():
+                return cmd_reset(root, args.issue, args.reason)
         if args.cmd == "run":
             # Kontext erst in der Sperre lesen, sonst zählt er die Runde der Prüfung davor nicht.
-            with usage.review_slot():
+            with daten.sending(root), usage.review_slot():
                 return cmd_run(Context(root, args.pr, args.issue), args.slice_spec, args.pending)
         ctx = Context(root, args.pr, args.issue)
         if args.cmd in ("prompt", "record"):

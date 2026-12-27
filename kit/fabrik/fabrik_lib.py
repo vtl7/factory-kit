@@ -34,6 +34,7 @@ LIMIT_MESSAGE = re.compile(
     r"|\b(?:hit|reached|exceeded) (?:your |the )?(?:usage|rate)[ -]limit\b"
     r"|(?:^|:)\s*usage[ -]limit\s*(?:$|[.!:])", re.I)
 RESET_MARK = "fabrik-reset"
+BUFFER_MARK = "fabrik-puffer"
 LABEL_CLAUDE_ONLY = "Prüfung: Claude allein"
 LABEL_WAITING = "Wartet auf dich"
 LABEL_STUCK = "Festgefahren"
@@ -57,6 +58,8 @@ DEFAULTS = {
     "extra_categories": {},
     "repos": [],
     "commit_trailers": [],
+    "daten": "an",
+    "cloud_kommentare": "aus",
 }
 
 
@@ -249,12 +252,16 @@ def partner_setting(partner, key, stage):
 # Zugangsdaten bleiben beim Kit, nicht beim Partner: Der Partner baut und prüft ohne
 # Tokens, Passwörter und Schlüssel aus der Umgebung. Nur 'umgebung_behalten' kommt durch.
 SECRET_ENV = re.compile(r"TOKEN(?:_|$)|SECRETS?(?:_|$)|PASSWORD|PASSWD|CREDENTIAL|(?:^|_)KEY$"
-                        r"|(?:^|_)AUTH(?:_|$)|API_?KEY|PASSPHRASE|_(?:PASS|PWD|PAT)$", re.I)
-SECRET_ENV_EXACT = {"SSH_AUTH_SOCK", "GIT_ASKPASS", "SSH_ASKPASS", "SUDO_ASKPASS"}
-# Zugangsdaten im Wert: vor dem @ einer Adresse oder als Parameter wie password=…
+                        r"|(?:^|_)AUTH(?:_|$)|AUTHORIZATION|PRIVATE_?KEY|API_?KEY|PASSPHRASE|_(?:PASS|PWD|PAT)$", re.I)
+SECRET_ENV_EXACT = {"SSH_AUTH_SOCK", "GIT_ASKPASS", "SSH_ASKPASS", "SUDO_ASKPASS", "SSHPASS"}
+# Zugangsdaten im Wert: vor dem @ einer Adresse, als Parameter wie password=…, als Kopfzeile oder Schlüssel
 SECRET_VALUE = re.compile(r"://[^/\s:@]*:[^/\s@]+@|https?://[^/\s@]+@"
-                          r"|(?:^|[?&;\s-])[\w.-]*(?:password|passwd|pwd|token|secret|credential|api_?key|access_?key|account_?key"
-                          r"|signature|sig)\s*=\s*[^&;\s]|authorization\s*:", re.I)
+                          r"|(?:^|[?&;\s-])[\w.-]*(?:password|passwd|pwd|token|secret|credential|api[_-]?key|access[_-]?key|account[_-]?key"
+                          r"|signature|sig)\s*=\s*[^&;\s]|authorization[\"']?\s*:"
+                          r"|(?:^|[\s\"'])[\w-]*(?:api[_-]?key|token|secret|password)[\"']?\s*:\s*\S|^\s*bearer\s+\S|BEGIN [A-Z ]*PRIVATE KEY", re.I)
+# Git-Einstellungen aus der Umgebung können Anmeldungen in vielen Formen enthalten. Sie entfallen immer,
+# auch wenn 'umgebung_behalten' sie nennt. GIT_CONFIG_GLOBAL und GIT_CONFIG_SYSTEM nennen nur eine Datei und bleiben.
+GIT_SETTING_ENV = re.compile(r"GIT_CONFIG_(?:(?:COUNT|PARAMETERS)$|KEY_|VALUE_)")
 DEFAULT_ENV_KEEP = ("OPENAI_API_KEY", "CODEX_API_KEY")
 
 
@@ -266,40 +273,14 @@ def partner_env(partner, environ=None):
         keep = list(DEFAULT_ENV_KEEP)
     if not isinstance(keep, list) or not all(isinstance(k, str) for k in keep):
         raise FabrikError(f"Für Partner {partner.get('name')}: 'umgebung_behalten' muss eine Liste von Namen sein.")
-    removed = _drop_git_config_secrets(environ, keep)
-    for name, value in list(environ.items()):
+    removed = []
+    for name, value in environ.items():
         # A proxy address may carry a login without a scheme in front.
-        if name not in keep and (name.upper() in SECRET_ENV_EXACT or SECRET_ENV.search(name)
-                                 or SECRET_VALUE.search(value)
-                                 or name.upper().endswith("_PROXY") and "@" in value):
-            del environ[name]
+        if GIT_SETTING_ENV.match(name) or name not in keep and (
+                name.upper() in SECRET_ENV_EXACT or SECRET_ENV.search(name) or SECRET_VALUE.search(value)
+                or name.upper().endswith("_PROXY") and "@" in value):
             removed.append(name)
-    return environ, sorted(removed)
-
-
-def _drop_git_config_secrets(environ, keep):
-    """Drop git settings with credentials as whole pairs: git fails on a gap in the numbering."""
-    count = environ.get("GIT_CONFIG_COUNT", "")
-    if not count.isdecimal():
-        return []
-    pairs, removed = [], []
-    for index in range(int(count)):
-        names = (f"GIT_CONFIG_KEY_{index}", f"GIT_CONFIG_VALUE_{index}")
-        if not all(name in environ for name in names):
-            return []  # git already rejects this environment
-        pairs.append((names, [environ[name] for name in names]))
-    kept = []
-    for names, values in pairs:
-        if any(SECRET_VALUE.search(value) for value in values) and not set(names) & set(keep):
-            removed.append(names[1])
-        else:
-            kept.append(values)
-        for name in names:
-            del environ[name]
-    for index, (key, value) in enumerate(kept):
-        environ[f"GIT_CONFIG_KEY_{index}"], environ[f"GIT_CONFIG_VALUE_{index}"] = key, value
-    environ["GIT_CONFIG_COUNT"] = str(len(kept))
-    return removed
+    return {name: value for name, value in environ.items() if name not in removed}, sorted(removed)
 
 
 def partner_command(partner, role, stage):
@@ -424,8 +405,7 @@ def claude_budget(quota):
 def issue_urgent(root, issue):
     if not issue:
         return False
-    data = gh_json(["issue", "view", str(issue), "--json", "labels"], cwd=root) or {}
-    return any(label.get("name") == LABEL_URGENT for label in data.get("labels") or [])
+    return LABEL_URGENT in issue_data(issue, cwd=root)["labels"]
 
 
 def reset_message(quota):
@@ -530,16 +510,117 @@ def run(args, cwd=None, input_text=None, timeout=None, env=None):
     return _run_impl(args, cwd=cwd, input_text=input_text, timeout=timeout, **extra)
 
 
+def own_host(cwd=None):
+    """gh options for the server of the folder's repo. 'gh api' fills in {owner}/{repo}, but asks its default server."""
+    named = os.environ.get("GH_REPO") or ""
+    if named or os.environ.get("GH_HOST"):
+        return ["--hostname", named.split("/")[0]] if named.count("/") == 2 else []
+    code, out, _ = run(["git", "config", "--get-regexp", r"^remote\..*\.(url|gh-resolved)$"], cwd=cwd)
+    entries = [line.partition(" ")[::2] for line in out.splitlines()] if code == 0 else []
+    resolved = {key.rsplit(".", 1)[0] for key, _ in entries if key.endswith(".gh-resolved")}
+    order = ["remote.origin", "remote.github", "remote.upstream"]  # wie gh: upstream vor github vor origin
+    remotes = [(key.rsplit(".", 1)[0], url) for key, url in entries if key.endswith(".url")]
+    remotes.sort(key=lambda r: (r[0] in resolved, order.index(r[0]) if r[0] in order else -1), reverse=True)
+    for _, url in remotes:
+        match = re.match(r"(?:[\w+]+://)?(?:[^@/]+@)?([^/:@]+)[:/]", url)
+        if not match:
+            continue
+        if match[1].lower() in ("github.com", "www.github.com", "ssh.github.com"):
+            return []
+        # Nur Server, bei denen gh angemeldet ist. Sonst ist es ein SSH-Kürzel oder ein Proxy.
+        code, token, _ = run(["gh", "auth", "token", "--hostname", match[1]], cwd=cwd)
+        if code == 0 and token.strip():
+            return ["--hostname", match[1]]
+    return []
+
+
 def gh(args, cwd=None, input_text=None):
+    if args[0] == "api" and "--hostname" not in args and any("{owner}/{repo}" in arg for arg in args):
+        args = ["api", *own_host(cwd), *args[1:]]
     code, out, err = run(["gh", *args], cwd=cwd, input_text=input_text)
     if code != 0:
-        raise FabrikError(f"gh {' '.join(args[:3])} fehlgeschlagen: {err.strip() or out.strip()}")
+        address = next((arg for arg in args if arg.startswith("repos/")), None)
+        shown = f"api {address}" if address else " ".join(args[:3])
+        raise FabrikError(f"gh {shown} fehlgeschlagen: {err.strip() or out.strip()}")
     return out
 
 
 def gh_json(args, cwd=None):
     out = gh(args, cwd=cwd)
     return json.loads(out) if out.strip() else None
+
+
+# Gelesen und geschrieben wird über REST. In Cloud-Sitzungen ist GraphQL gesperrt, das 'gh issue' und 'gh pr' brauchen.
+
+def _repo_args(repo):
+    """(gh options, OWNER/REPO) for [HOST/]OWNER/REPO. Without a repo gh fills in the one of the folder."""
+    here = "{owner}/{repo}"
+    if repo is None or repo == here:
+        return [], here
+    parts = re.sub(r"^https?://", "", repo).rstrip("/").removesuffix(".git").split("/")
+    if len(parts) not in (2, 3) or not all(re.fullmatch(r"[\w.-]+", part) for part in parts):
+        raise FabrikError(f"Repo '{repo}' nicht lesbar. Erwartet wird KONTO/NAME.")
+    return (["--hostname", parts[0]] if len(parts) == 3 else []), "/".join(parts[-2:])
+
+
+def rest(path, repo=None, cwd=None):
+    host, name = _repo_args(repo)
+    return gh_json(["api", *host, f"repos/{name}{path}"], cwd=cwd)
+
+
+def _documents(text):
+    """JSON documents printed one after another. 'gh api --slurp' would join the pages, but needs gh 2.48."""
+    decoder, found, text = json.JSONDecoder(), [], text.strip()
+    while text:
+        data, end = decoder.raw_decode(text)
+        found.append(data)
+        text = text[end:].lstrip()
+    return found
+
+
+def rest_list(path, repo=None, key=None, cwd=None):
+    """All entries of a list, page by page. key: where GitHub wraps the list in an object with a count."""
+    host, name = _repo_args(repo)
+    pages = _documents(gh(["api", *host, "--paginate",
+                           f"repos/{name}{path}{'&' if '?' in path else '?'}per_page=100"], cwd=cwd))
+    if not pages or not all(isinstance(page, dict if key else list) for page in pages):
+        raise FabrikError(f"Liste {path} nicht lesbar.")
+    entries = [entry for page in pages for entry in (page[key] if key else page)]
+    total = max((page.get("total_count", page.get("total_commits", 0)) for page in pages), default=0) if key else 0
+    if len(entries) < total:
+        raise FabrikError(f"Liste {path} ist unvollständig ({len(entries)} von {total}).")
+    return entries
+
+
+def rest_write(method, path, data=None, cwd=None):
+    """Send data as JSON over stdin, so that gh interprets nothing in the texts."""
+    args = ["api", "--method", method] + (["--input", "-"] if data is not None else [])
+    out = gh([*args, "repos/{owner}/{repo}" + path], cwd=cwd, input_text=None if data is None else json.dumps(data))
+    return json.loads(out) if out.strip() else None
+
+
+def add_comment(number, body, cwd=None):
+    """Comment on an issue or PR. At GitHub both share one series of numbers."""
+    rest_write("POST", f"/issues/{number}/comments", {"body": body}, cwd=cwd)
+
+
+def change_labels(number, add=(), remove=(), cwd=None):
+    """Change labels of an issue or PR. A label the repo does not have is an error, nothing is added then."""
+    for label in add:
+        try:
+            rest(f"/labels/{quote(label, safe='')}", cwd=cwd)
+        except FabrikError as exc:
+            if "HTTP 404" in str(exc):  # beim Setzen legte GitHub es sonst stillschweigend an
+                raise FabrikError(f"Label {label} fehlt im Repo. 'fabrik init' legt es an.")
+            raise
+    if add:
+        rest_write("POST", f"/issues/{number}/labels", {"labels": list(add)}, cwd=cwd)
+    for label in remove:
+        try:
+            rest_write("DELETE", f"/issues/{number}/labels/{quote(label, safe='')}", cwd=cwd)
+        except FabrikError as exc:
+            if "Label does not exist" not in str(exc):
+                raise
 
 
 def git(args, cwd=None, input_text=None):
@@ -565,44 +646,146 @@ def repo_root(start=None):
 
 # --- Pull requests, verdicts, gate state --------------------------------------------
 
-PR_FIELDS = "number,headRefOid,headRefName,baseRefName,labels,files,comments,statusCheckRollup,body,state,url"
+PR_PARTS = ("files", "comments", "checks")
 
 
-def pr_info(ref=None, repo=None, cwd=None, fields=PR_FIELDS):
-    """PR state. Ask only for the fields you need: in CI the token cannot read check runs."""
-    args = ["pr", "view"] + ([str(ref)] if ref else []) + ["--json", fields]
-    if repo:
-        args += ["-R", repo]
-    data = gh_json(args, cwd=cwd) or {}
+def pr_info(ref=None, repo=None, cwd=None, parts=PR_PARTS):
+    """PR state. Ask only for the parts you need: in CI the token cannot read check runs."""
+    data = pull(ref, repo, cwd=cwd)
+    number, head = data["number"], data["head"]["sha"]
+    repo = repo_of(data.get("html_url")) or repo
+    files, comments, checks = [], [], []
+    if "files" in parts:
+        files = [entry["filename"] for entry in rest_list(f"/pulls/{number}/files", repo, cwd=cwd)]
+        if len(files) < data["changed_files"]:
+            raise FabrikError(f"Dateiliste von PR #{number} ist unvollständig ({len(files)} von {data['changed_files']}).")
+    if "comments" in parts:
+        comments = trusted_bodies(comment_list(number, repo, cwd=cwd), cwd=cwd)
+    if "checks" in parts:
+        checks = gate_checks(head, repo, cwd=cwd)
     return {
-        "number": data.get("number"),
-        "head_sha": data.get("headRefOid", ""),
-        "head_ref": data.get("headRefName", ""),
-        "base": data.get("baseRefName", "main"),
-        "base_sha": data.get("baseRefOid"),
-        "labels": [label.get("name", "") for label in data.get("labels") or []],
-        "files": [f.get("path", "") for f in data.get("files") or []],
-        "comments": trusted_bodies(data.get("comments"), cwd=cwd),
-        "checks": data.get("statusCheckRollup") or [],
+        "number": number,
+        "head_sha": head,
+        "head_ref": data["head"]["ref"],
+        "base": data["base"]["ref"],
+        "base_sha": data["base"]["sha"],
+        "labels": [label["name"] for label in data.get("labels") or []],
+        "files": files,
+        "comments": comments,
+        "checks": checks,
         "body": data.get("body") or "",
-        "state": data.get("state", ""),
-        "repo": repo_of(data.get("url")),
+        "repo": repo,
     }
 
 
+def pull(ref=None, repo=None, cwd=None):
+    """The PR as REST returns it. ref: number, address or branch, by default the current branch."""
+    ref = "" if ref is None else str(ref)
+    address = re.match(r"https?://([^/]+/[^/]+/[^/]+)/pull/(\d+)", ref)
+    if address:
+        repo, ref = address.groups()
+    number = re.fullmatch(r"#?(\d+)", ref)
+    data = rest(f"/pulls/{number[1] if number else _open_pull(ref, repo, cwd)}", repo, cwd=cwd)
+    if not isinstance(data, dict) or not data.get("number"):
+        raise FabrikError(f"PR {ref} nicht lesbar.")
+    return data
+
+
+def pull_diff(number, repo=None, cwd=None):
+    host, name = _repo_args(repo)
+    return gh(["api", *host, "-H", "Accept: application/vnd.github.v3.diff", f"repos/{name}/pulls/{number}"], cwd=cwd)
+
+
+def _git_config(key, cwd):
+    code, out, _ = run(["git", "config", "--get", key], cwd=cwd)
+    return out.strip() if code == 0 else ""
+
+
+def _branch_repos(branch, cwd):
+    """owner/repo of every remote this branch is pulled from or pushed to, in lower case."""
+    push = _git_config(f"branch.{branch}.pushRemote", cwd) or _git_config("remote.pushDefault", cwd)
+    found = set()
+    for remote in {push, _git_config(f"branch.{branch}.remote", cwd)} - {"", "."}:
+        code, out, _ = run(["git", "remote", "get-url", remote], cwd=cwd)
+        url = out.strip() if code == 0 else remote  # 'gh pr checkout' trägt bei Forks die Adresse selbst ein
+        found.add("/".join(re.split(r"[/:]", url.rstrip("/").removesuffix(".git"))[-2:]).lower())
+    return found
+
+
+def _open_pull(branch, repo, cwd):
+    """Number of the one open PR of this branch. Anything unclear is an error, not a guess."""
+    names, sources = {branch}, set()
+    if not branch:
+        current = git(["rev-parse", "--abbrev-ref", "HEAD"], cwd=cwd).strip()
+        merge = _git_config(f"branch.{current}.merge", cwd)
+        checked_out = re.fullmatch(r"refs/pull/(\d+)/head", merge)  # so legt 'gh pr checkout' manche Branches an
+        if checked_out:
+            return int(checked_out[1])
+        names = {current} | ({merge.replace("refs/heads/", "", 1)} if merge else set())
+        sources = _branch_repos(current, cwd)
+    numbers = set()
+    _, name = _repo_args(repo)
+    for name_at_github in names:
+        # %3A statt Doppelpunkt: 'gh api' ersetzt sonst :owner, :repo und :branch im Pfad.
+        query = f"/pulls?state=open&head={name.split('/')[0]}%3A{quote(name_at_github, safe='')}"
+        for entry in rest_list(query, repo, cwd=cwd):
+            # GitHub übergeht einen Filter, den es nicht versteht. Deshalb hier noch einmal.
+            head, base = entry["head"], entry["base"]
+            if head["ref"] == name_at_github and (head.get("repo") or {}).get("full_name") == base["repo"]["full_name"]:
+                if sources - {base["repo"]["full_name"].lower()}:
+                    raise FabrikError(f"Der aktuelle Branch gehört zu einem anderen Repo als PR #{entry['number']} "
+                                      "mit gleichem Branchnamen. Bitte die PR-Nummer angeben.")
+                numbers.add(entry["number"])
+    if len(numbers) != 1:
+        raise FabrikError(f"Zum Branch {' oder '.join(sorted(names))} gibt es nicht genau einen offenen PR, sondern "
+                          f"{len(numbers)}. Bitte die PR-Nummer angeben.")
+    return numbers.pop()
+
+
+def gate_checks(sha, repo=None, cwd=None):
+    """Check runs and commit statuses named like the gate, the newest last."""
+    return commit_checks(sha, repo, f"?check_name={GATE_CHECK_NAME}", cwd=cwd)
+
+
+def commit_checks(sha, repo=None, query="", cwd=None):
+    """Check runs and commit statuses of a commit, the newest last."""
+    runs = rest_list(f"/commits/{sha}/check-runs{query}", repo, "check_runs", cwd=cwd)
+    # Ein Lauf ohne Startzeit wartet noch und ist damit der neueste.
+    runs.sort(key=lambda entry: (entry.get("started_at") or "9", entry.get("id") or 0))
+    return runs + rest_list(f"/commits/{sha}/status", repo, "statuses", cwd=cwd)
+
+
 def repo_of(pr_url):
-    """HOST/OWNER/REPO of a PR address, as gh takes it with -R."""
+    """HOST/OWNER/REPO of a PR address."""
     match = re.match(r"https?://([^/]+/[^/]+/[^/]+)/pull/\d+", pr_url or "")
     return match[1] if match else None
 
 
+def issue_data(number, repo=None, cwd=None):
+    """Title, text and label names of an issue."""
+    data = rest(f"/issues/{number}", repo, cwd=cwd)
+    if not isinstance(data, dict) or not isinstance(data.get("title"), str):
+        raise FabrikError(f"Issue #{number} nicht lesbar.")
+    return {"title": data["title"], "body": data.get("body") or "",
+            "labels": [label["name"] for label in data.get("labels") or []]}
+
+
+def comment_list(number, repo=None, cwd=None):
+    """Comments of an issue or PR, oldest first, in the form can_write() and trusted_bodies() take."""
+    return [{"body": entry.get("body"), "url": entry.get("html_url"), "author": entry.get("user"),
+             "authorAssociation": entry.get("author_association")}
+            for entry in rest_list(f"/issues/{number}/comments", repo, cwd=cwd)]
+
+
 def issue_comments(number, cwd=None):
-    data = gh_json(["issue", "view", str(number), "--json", "comments"], cwd=cwd) or {}
-    return trusted_bodies(data.get("comments"), cwd=cwd)
+    return trusted_bodies(comment_list(number, cwd=cwd), cwd=cwd)
 
 
-def can_write(comment, cwd=None):
-    """Whether the author of this comment may write to its repo. Unknown authors may not."""
+def can_write(comment, cwd=None, call=None):
+    """Whether the author of this comment may write to its repo. Unknown authors may not.
+
+    call replaces run(), for example with a time limit.
+    """
     login = (comment.get("author") or {}).get("login") or ""
     if login in ("", "github-actions", "github-actions[bot]"):
         return False  # a workflow run is no reviewer, whatever its token may do
@@ -611,8 +794,8 @@ def can_write(comment, cwd=None):
     # The other associations do not tell read from write access, so ask for the permission.
     where = COMMENT_URL.match(comment.get("url") or "")
     host, repo = (["--hostname", where.group(1)], where.group(2)) if where else ([], "{owner}/{repo}")
-    code, out, err = run(["gh", "api", *host, f"repos/{repo}/collaborators/{quote(login, safe='')}/permission"],
-                         cwd=cwd)
+    code, out, err = (call or run)(
+        ["gh", "api", *host, f"repos/{repo}/collaborators/{quote(login, safe='')}/permission"], cwd=cwd)
     if code != 0:
         if "HTTP 404" in err:
             return False  # not a user, for example a GitHub App
@@ -646,7 +829,7 @@ def _markers(bodies, mark):
         if match:
             try:
                 found.append(json.loads(match.group(1)))
-            except ValueError:
+            except (ValueError, RecursionError):  # jeder darf kommentieren, auch tief Verschachteltes
                 continue
     return found
 
@@ -684,9 +867,8 @@ def resolve_issue(explicit_issue, body):
 
 
 def order_sheet(issue, cwd=None, repo=None):
-    args = ["issue", "view", str(issue), "--json", "title,body"] + (["-R", repo] if repo else [])
-    data = gh_json(args, cwd=cwd) or {}
-    return data.get("title") or "", data.get("body") or ""
+    data = issue_data(issue, repo, cwd=cwd)
+    return data["title"], data["body"]
 
 
 def basis_hash(sheet, pr_body):

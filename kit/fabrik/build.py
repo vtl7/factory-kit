@@ -21,6 +21,8 @@ from pathlib import Path
 if __name__ == "__main__":
     sys.dont_write_bytecode = True  # Der Start muss einen sauberen Arbeitsbaum vorfinden.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import codex_guard  # noqa: E402
+import daten  # noqa: E402
 import fabrik_lib as lib  # noqa: E402
 import usage  # noqa: E402
 
@@ -60,13 +62,11 @@ def budget(root):
 
 def build_prompt(root, args):
     config = lib.load_config(root)
-    issue = lib.gh_json(["issue", "view", str(args.issue), "--json", "title,body"], cwd=root)
-    if not isinstance(issue, dict) or not isinstance(issue.get("title"), str):
-        raise lib.FabrikError(f"Auftragsblatt für Issue #{args.issue} fehlt.")
+    title, body = lib.order_sheet(args.issue, cwd=root)
     current, total = args.slice.split("/")
     return f"""## Auftragsblatt (Issue #{args.issue})
-{issue['title']}
-{issue.get('body') or ''}
+{title}
+{body}
 
 ## Scheibe {current} von {total}
 {args.task}
@@ -119,7 +119,7 @@ def escalation_available(root, issue):
 
 def claim_escalation(root, issue, slice_spec):
     marker = lib.format_marker(lib.DEEP_MARK, {"issue": issue, "slice": slice_spec})
-    lib.gh(["issue", "comment", str(issue), "--body", marker], cwd=root)
+    lib.add_comment(issue, marker, cwd=root)
 
 
 def claude_escalation(root, issue, slice_spec):
@@ -197,7 +197,7 @@ def launch(root, state_path, args, partner, quota, stage):
             with worker.stdin:
                 state = {"partner": partner["name"], "issue": args.issue, "slice": args.slice,
                          "head": head, "pid": worker.pid, "log": str(log_path),
-                         "stufe": stage, "modell": model}
+                         "stufe": stage, "modell": model, "beginn": time.time()}
                 staged = state_path.with_suffix(".tmp")
                 staged.write_text(json.dumps(state), encoding="utf-8")
                 staged.replace(state_path)
@@ -292,7 +292,12 @@ def result(root, state, log, exit_path, quota):
     if code:
         print(f"Partner mit Exitcode {code} beendet. Log: {log}")
         with log.open(encoding="utf-8", errors="replace") as stream:
-            limit = any(lib.LIMIT_MESSAGE.search(line) for line in deque(stream, maxlen=20))
+            last = list(deque(stream, maxlen=20))
+        limit = any(lib.LIMIT_MESSAGE.search(line) for line in last)
+        hint = codex_guard.model_hint({"name": state["partner"]}, state.get("modell"),
+                                      state.get("stufe", "standard"), "".join(last))
+        if hint:
+            print(hint)
         limit = limit or lib.quota_exhausted(quota)
         if limit:
             print("Nutzungslimit erreicht.")
@@ -311,6 +316,16 @@ def result(root, state, log, exit_path, quota):
     print(status, end="")
     print(commit_commands(root, state["partner"]))
     return 0
+
+
+def build_seconds(state, log, exit_path):
+    """Seconds until the partner finished, not until its result was fetched. None if unknown."""
+    try:
+        # Ohne Exitdatei zählt die letzte Ausgabe des Partners.
+        end = (exit_path if exit_path.exists() else log).stat().st_mtime
+        return round(max(0, end - state["beginn"]), 1)
+    except (KeyError, OSError, TypeError):
+        return None
 
 
 def wait(root, state_path, state, seconds):
@@ -338,10 +353,12 @@ def wait(root, state_path, state, seconds):
         code = result(root, state, log, exit_path, quota)
         usage.log(root, "lauf_ende", state.get("partner"), "bauen", quota,
                   state.get("modell"), state.get("stufe", "standard"), issue=state.get("issue"),
-                  decision=f"Exitcode {code}")
+                  decision=f"Exitcode {code}", duration=build_seconds(state, log, exit_path),
+                  slice_spec=state.get("slice"))
         state_path.unlink()
         exit_path.unlink(missing_ok=True)
-        return code
+    daten.send_quietly(root)
+    return code
 
 
 def main(argv=None):
