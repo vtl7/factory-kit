@@ -45,6 +45,7 @@ Im Projektordner:
 | `.claude/fabrik/selbsttest.py` | Prüft die Zusagen der Datensammlung mit einem lokalen Ersatz für GitHub, sendet nichts |
 | `.claude/fabrik/risk.py` | Risikostufe T0 bis T3 nach Pfaden, Label an PR und Issue |
 | `.claude/fabrik/ci.py` | Wartet auf die CI eines PR und meldet grün, rot, fehlend oder Zeitablauf über den Exitcode |
+| `.claude/fabrik/labels.py` | Entfernt Spalten-Labels von Issues und PRs, andere Labels nicht |
 | `.claude/fabrik/stage_hook.py` | PreToolUse-Hook: Merge, Push auf den Hauptzweig, Ship nach Stufe |
 | `.claude/fabrik/review.py` | Prüfung über Kreuz, festes Urteil, drei Runden je Auftrag |
 | `.claude/fabrik/known_limits.md` | Bekannte Grenzen des Kits, gelten im Prüfprompt als „kein Fund“, wenn die Datei regulär in der Merge-Base vorliegt |
