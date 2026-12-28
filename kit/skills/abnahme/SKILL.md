@@ -13,7 +13,7 @@ Von Anfang an gilt: In Issues, Kommentare und Meldungen kommen nur Exitcodes und
 
 - Sprich GitHub nur über `gh api` an. Die Kurzbefehle von `gh` für Issues, PRs, Repos und Labels brauchen GraphQL und scheitern in Cloud-Sitzungen. Issue lesen: `gh api 'repos/{owner}/{repo}/issues/N' --jq '.title, .body'`.
 - Kommentar: `gh api 'repos/{owner}/{repo}/issues/N/comments' -F body=@<Datei>`. Issue anlegen: `gh api 'repos/{owner}/{repo}/issues' -f title="<Titel>" -F body=@<Datei> -f 'labels[]=Vorfall'`.
-- Label setzen: `gh api 'repos/{owner}/{repo}/issues/N/labels' -f 'labels[]=Wartet auf dich'`. Label entfernen: `gh api -X DELETE 'repos/{owner}/{repo}/issues/N/labels/In%20Arbeit'`. Nimm nur Labels, die es gibt, GitHub legt unbekannte sonst an.
+- Label setzen: `gh api 'repos/{owner}/{repo}/issues/N/labels' -f 'labels[]=Wartet auf dich'`. Label entfernen: `python3 .claude/fabrik/labels.py remove N 'In Arbeit'`. Nimm nur Labels, die es gibt, GitHub legt unbekannte sonst an.
 
 ## Ausliefern
 

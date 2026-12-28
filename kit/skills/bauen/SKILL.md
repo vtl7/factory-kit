@@ -10,7 +10,7 @@ Skripte liegen unter `.claude/fabrik/`. Befehle des Projekts stehen in `.fabrik/
 ## GitHub
 
 - Sprich GitHub nur über `gh api` an. Die Kurzbefehle von `gh` für Issues, PRs, Repos und Labels brauchen GraphQL und scheitern in Cloud-Sitzungen. Schreibe längere Texte in eine Datei und übergib sie mit `-F body=@<Datei>`.
-- Label setzen: `gh api 'repos/{owner}/{repo}/issues/N/labels' -f 'labels[]=In Arbeit'`. Label entfernen: `gh api -X DELETE 'repos/{owner}/{repo}/issues/N/labels/In%20Arbeit'`. Nimm nur Labels, die es gibt, GitHub legt unbekannte sonst an.
+- Label setzen: `gh api 'repos/{owner}/{repo}/issues/N/labels' -f 'labels[]=In Arbeit'`. Label entfernen: `python3 .claude/fabrik/labels.py remove N 'In Arbeit'`. Nimm nur Labels, die es gibt, GitHub legt unbekannte sonst an.
 
 ## Lange Läufe
 

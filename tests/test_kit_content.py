@@ -80,6 +80,13 @@ class SkillTest(unittest.TestCase):
                 # Ohne Anführungszeichen löst die Shell {owner} und [] selbst auf.
                 self.assertNotRegex(text, r"[^'/]repos/\{owner\}/\{repo\}/")
 
+    def test_labels_are_removed_with_the_script(self):
+        for name in ("auftrag", "bauen", "abnahme"):
+            with self.subTest(name=name):
+                text = (KIT / "skills" / name / "SKILL.md").read_text(encoding="utf-8")
+                self.assertIn("python3 .claude/fabrik/labels.py remove N 'In Arbeit'", text)
+                self.assertNotRegex(text, r"DELETE[^`\n]*/labels")
+
     def test_merge_command_of_the_skill_is_seen_by_the_hook(self):
         text = (KIT / "skills/bauen/SKILL.md").read_text(encoding="utf-8")
         command = re.search(r"^25\. Merge mit `([^`]+)`", text, re.M)[1].replace("<PR>", "7").replace("<Commit>", "a" * 40)

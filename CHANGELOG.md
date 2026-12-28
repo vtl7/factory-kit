@@ -8,6 +8,10 @@ Solange die Hauptnummer 0 ist, kann jede Nebenversion (0.x) Inkompatibles mitbri
 
 ## Unveröffentlicht
 
+### Geändert
+
+- Die Skills `auftrag`, `bauen` und `abnahme` entfernen Labels mit `.claude/fabrik/labels.py remove` statt mit `gh api -X DELETE`. Ein Schutz, der alle Löschaufrufe sperrt, hält sie damit nicht mehr an. Das Skript entfernt nur die Spalten-Labels, `nachts` und `Wartet auf dich`, nie Risikostufe, `Vorfall` oder `Prüfung: Claude allein`.
+
 ## 0.7.1 – 2026-12-26
 
 ### Behoben

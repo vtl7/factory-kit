@@ -10,7 +10,7 @@ Du bist der Leitstand. Du klärst, schreibst das Auftragsblatt und legst Issues 
 ## GitHub
 
 - Sprich GitHub nur über `gh api` an. Die Kurzbefehle von `gh` für Issues, PRs, Repos und Labels brauchen GraphQL und scheitern in Cloud-Sitzungen. Schreibe Texte in eine Datei und übergib sie mit `-F body=@<Datei>`. Für ein anderes Repo steht `repos/<konto>/<name>` statt `repos/{owner}/{repo}`.
-- Issue anlegen: `gh api 'repos/{owner}/{repo}/issues' -f title="<Titel>" -F body=@<Datei> -f 'labels[]=<Label>'`. Label setzen: `gh api 'repos/{owner}/{repo}/issues/N/labels' -f 'labels[]=In Arbeit'`. Label entfernen: `gh api -X DELETE 'repos/{owner}/{repo}/issues/N/labels/In%20Arbeit'`. Nimm nur Labels, die es gibt, GitHub legt unbekannte sonst an.
+- Issue anlegen: `gh api 'repos/{owner}/{repo}/issues' -f title="<Titel>" -F body=@<Datei> -f 'labels[]=<Label>'`. Label setzen: `gh api 'repos/{owner}/{repo}/issues/N/labels' -f 'labels[]=In Arbeit'`. Label entfernen: `python3 .claude/fabrik/labels.py remove N 'In Arbeit'`. Nimm nur Labels, die es gibt, GitHub legt unbekannte sonst an.
 
 ## Nur ein Gedanke?
 
