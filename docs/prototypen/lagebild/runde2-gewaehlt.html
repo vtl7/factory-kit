@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PROTOTYP Lagebild, Runde 2</title>
+<style>
+:root{--bg:#f6f7f7;--card:#fff;--ink:#1b2224;--soft:#5b6669;--line:#dde2e3;--need:#a84300;--needbg:#fdf0e6;--bad:#b3261e;--badbg:#fcecea;--run:#1f6f78;--tint:#ecefef}
+@media(prefers-color-scheme:dark){:root{--bg:#14181a;--card:#1d2224;--ink:#e8ecec;--soft:#9aa6a9;--line:#30383b;--need:#ffb27a;--needbg:#3a2616;--bad:#ff9d95;--badbg:#3f1f1d;--run:#7cc7cf;--tint:#283032}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;padding-bottom:90px}
+main{max-width:1180px;margin:0 auto;padding:24px 24px 40px}
+h1{font-size:20px;margin:0}h2{font-size:16px;margin:0}h3{font-size:15px;margin:0}p{margin:0}
+header{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 16px;margin-bottom:20px}
+header .stand{color:var(--soft);font-size:13px;margin-left:auto}
+.soft{color:var(--soft)}.small{font-size:13px}
+.note{border:1px solid var(--line);background:var(--card);border-radius:8px;padding:8px 14px;margin-bottom:12px;font-size:14px}
+.tag{display:inline-block;font-size:12px;border-radius:4px;padding:1px 7px;background:var(--tint);color:var(--ink);white-space:nowrap}
+.tag.need{background:var(--needbg);color:var(--need)}.tag.bad{background:var(--badbg);color:var(--bad)}
+.title{font-weight:600}.title a{color:inherit;text-decoration:none}.title a:hover{text-decoration:underline}
+.act{color:var(--need)}
+.steps{display:inline-flex;gap:3px;vertical-align:middle;margin-right:7px}
+.steps i{width:16px;height:5px;border-radius:2px;background:var(--line)}.steps i.on{background:var(--run)}
+.empty{color:var(--soft);padding:10px 0}
+/* A */
+.A section{margin-bottom:28px}.A .head{display:flex;gap:10px;align-items:baseline;margin-bottom:8px}
+.A .needbox{background:var(--card);border:1px solid var(--line);border-radius:10px}
+.A .row{display:grid;grid-template-columns:140px minmax(0,1fr) 130px;gap:4px 18px;padding:12px 18px;border-top:1px solid var(--line)}
+.A .row:first-child{border-top:0}.A .row .when{text-align:right}
+.A .need .title{font-size:17px}.A .quiet .row{padding:8px 18px}
+/* B */
+.B .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:16px;align-items:start}
+.B .proj{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 18px}
+.B .proj.hot{border-color:var(--need)}
+.B .phead{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.B .it{padding:10px 0 0;margin-top:10px;border-top:1px solid var(--line)}
+/* C */
+.C .cols{display:grid;grid-template-columns:1.35fr 1fr 1fr 1fr;gap:16px;align-items:start}
+.C .col{background:var(--tint);border-radius:10px;padding:12px}
+.C .col .head{display:flex;justify-content:space-between;margin:0 4px 10px}
+.C .it{background:var(--card);border-radius:8px;padding:10px 12px;margin-bottom:8px}
+@media(max-width:860px){.C .cols{grid-template-columns:1fr}.A .row{grid-template-columns:1fr}.A .row .when{text-align:left}}
+/* Umschalter, gehört nicht zum Entwurf */
+#bar{position:fixed;left:50%;bottom:14px;transform:translateX(-50%);background:#1b2224;color:#fff;border-radius:12px;padding:8px 12px;display:flex;flex-wrap:wrap;justify-content:center;gap:6px 14px;font-size:13px;width:max-content;max-width:calc(100% - 24px);border:1px solid #48545a}
+#bar div{display:flex;gap:4px;align-items:center;flex-wrap:wrap}
+#bar button{font:inherit;color:#fff;background:transparent;border:1px solid transparent;border-radius:7px;padding:4px 9px;cursor:pointer}
+#bar button[aria-pressed=true]{background:#fff;color:#1b2224}#bar button:focus-visible{outline:2px solid #7cc7cf}
+.A .run .row{grid-template-columns:140px minmax(0,1fr) 150px 190px}.A .row{grid-template-columns:140px minmax(0,1fr) 190px}
+.A .head .n{color:var(--soft);font-weight:400}
+.say{margin-top:3px}.agent b{font-weight:600;display:block}
+@media(max-width:860px){.A .row,.A .run .row{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<main id="app" class="A"></main>
+<nav id="bar" aria-label="Prototyp-Umschalter"></nav>
+<script>
+// PROTOTYP zu Ticket 48, Runde 2. Wegwerfcode, alle Projekte und Aufträge sind erfunden.
+const STEPS=["baut","wird geprüft","automatische Tests","Abnahme"];
+const need=(p,n,t,tag,why,say,act,moved,bad)=>({g:"need",p,n,t,tag,why,say,act,moved,bad});
+const look=(p,n,t,why,moved,part)=>({g:"look",p,n,t,why,moved,part});
+const run=(p,n,t,step,part,agent,model,moved,extra)=>({g:"run",p,n,t,step,part,agent,model,moved,extra});
+const next=(p,n,t)=>({g:"next",p,n,t});
+const LAGEN={
+ viel:{name:"Viel los",items:[
+  need("wetterstation",31,"Messwerte fehlen seit dem letzten Ausliefern","Vorfall","Die Auslieferung ist abgebrochen.","Vorschlag: „Letzten funktionierenden Stand wieder ausliefern.“","Entscheiden","vor 40 Minuten",true),
+  need("beispiel-shop",12,"Warenkorb merkt sich Artikel","Freigabe","Änderung in den Hauptzweig übernehmen?","","In der Sitzung freigeben","vor 12 Minuten"),
+  need("kochbuch",8,"Rezepte nach Zutaten suchen","Frage","Der Agent hat eine Frage gestellt.","","In der Sitzung antworten","vor 3 Minuten"),
+  need("vereinsheft",19,"Termine als Liste drucken","Festgefahren","Nach drei Prüfrunden geht es ohne dich nicht weiter.","Frage: „Sollen abgesagte Termine mitgedruckt werden?“","Frage beantworten","vor 2 Tagen"),
+  look("beispiel-shop",14,"Versandkosten je Land","Der Auftrag ist noch offen, aber die Sitzung ruht.","vor 1 Stunde","2 von 3"),
+  run("kochbuch",9,"Einkaufsliste teilen",0,"1 von 2","Codex","gpt-6.2-sol","vor 5 Minuten"),
+  run("wetterstation",28,"Warnung bei Sturm",1,"3 von 3","Claude","Opus 5.6","vor 8 Minuten","2. Runde · braucht später deine Freigabe"),
+  run("vereinsheft",22,"Fotos verkleinern",2,"2 von 2","GitHub","kein Modell","vor 1 Minute","nicht auf diesem Rechner"),
+  run("notizblock",7,"Notizen durchsuchen",3,"","Claude","Sonnet 5.5","vor 2 Minuten"),
+  next("leseliste",5,"Bücher als gelesen markieren")],
+  old:["beispiel-shop: 4 Ideen über 30 Tage, älteste: Gutscheine","leseliste: 2 Konzepte über 30 Tage, ältestes: Leihfristen"]},
+ pause:{name:"Nach 3 Wochen Pause",items:[
+  need("beispiel-shop",12,"Warenkorb merkt sich Artikel","Abnahme","Fertig gebaut, es fehlt nur dein Blick darauf.","Zu prüfen: „Der Warenkorb ist nach dem Neuladen noch gefüllt.“","Ansehen und abnehmen","vor 20 Tagen"),
+  look("kochbuch",9,"Einkaufsliste teilen","Der Auftrag ist noch offen, aber die Sitzung ist weg.","vor 21 Tagen","1 von 2"),
+  look("vereinsheft",22,"Fotos verkleinern","Der Auftrag ist noch offen, aber die Sitzung ruht.","vor 19 Tagen","2 von 2"),
+  next("wetterstation",33,"Regenmenge je Monat"),next("leseliste",5,"Bücher als gelesen markieren")],
+  old:["beispiel-shop: 3 Aufträge im Stapel über 14 Tage, ältester: Gutscheine"]},
+ kontingent:{name:"Codex pausiert",note:"Codex pausiert bis 16:40 Uhr. Es warten: Einkaufsliste teilen (kochbuch) und Warnung bei Sturm (wetterstation).",items:[
+  run("beispiel-shop",14,"Versandkosten je Land",3,"","Claude","Sonnet 5.5","vor 4 Minuten"),
+  run("vereinsheft",22,"Fotos verkleinern",0,"1 von 2","Claude","Modell unbekannt","vor 6 Minuten")],old:[]},
+ ruhig:{name:"Ruhig",items:[
+  run("beispiel-shop",14,"Versandkosten je Land",0,"2 von 3","Codex","gpt-6.2-sol","vor 4 Minuten"),
+  next("kochbuch",11,"Portionen umrechnen")],old:[]},
+ luecke:{name:"Quelle fehlt",min:true,note:"Die Aufträge von wetterstation sind gerade nicht lesbar. Wartende Sitzungen von dort erscheinen trotzdem.",items:[
+  need("wetterstation",null,"Sitzung ohne lesbaren Auftrag","Frage","Der Agent hat eine Frage gestellt.","","In der Sitzung antworten",""),
+  run("beispiel-shop",14,"Versandkosten je Land",0,"2 von 3","Codex","gpt-6.2-sol","vor 4 Minuten"),
+  next("kochbuch",11,"Portionen umrechnen")],old:[]}
+};
+let l=new URLSearchParams(location.search).get("lage");if(!LAGEN[l])l="viel";
+const link=i=>`<a href="#">${i.t}</a>${i.n?` <span class="soft small">#${i.n}</span>`:""}`;
+const detail={
+ need:i=>`<span class="tag ${i.bad?"bad":"need"}">${i.tag}</span> ${i.why} <span class="act">${i.act}</span>${i.say?`<div class="say">${i.say}</div>`:""}`,
+ look:i=>`${i.why}${i.part?` Teil ${i.part}.`:""}`,
+ run:i=>`<span class="steps" aria-hidden="true">${STEPS.map((s,k)=>`<i class="${k<=i.step?"on":""}"></i>`).join("")}</span>${STEPS[i.step]}${i.part?` · Teil ${i.part}`:""}${i.extra?` · ${i.extra}`:""}`,
+ next:()=>"Vorschlag aus dem Stapel"};
+const row=i=>`<div class="row"><span class="soft">${i.p}</span><div><div class="title">${link(i)}</div><div class="small">${detail[i.g](i)}</div></div>${i.g==="run"?`<div class="agent small"><b>${i.agent}</b><span class="soft">${i.model}</span></div>`:""}<span class="when soft small">${i.moved?`Letzte Aktivität ${i.moved}`:""}</span></div>`;
+function draw(){
+ const L=LAGEN[l],n=L.items.filter(i=>i.g==="need").length;
+ const sec=(g,name)=>{const x=L.items.filter(i=>i.g===g);return x.length?`<section class="${g==="need"?"need":"quiet "+g}"><div class="head"><h2>${name} <span class="n">(${x.length})</span></h2></div><div class="needbox">${x.map(row).join("")}</div></section>`:""};
+ const s=n?`${n} ${n===1?"Sache braucht":"Sachen brauchen"} dich`:"Gerade braucht dich nichts";
+ document.getElementById("app").innerHTML=`<header><h1>${L.min?(n?"Mindestens "+s:"Nicht alles lesbar, sonst braucht dich nichts"):s}</h1><span class="stand">Stand 28. Dezember, 14:05 Uhr</span></header>${L.note?`<p class="note">${L.note}</p>`:""}`+sec("need","Gebraucht")+sec("look","Nachsehen")+sec("run","Läuft")+sec("next","Als Nächstes")+(L.old.length?`<section><div class="head"><h2>Liegt lange</h2></div>${L.old.map(o=>`<p class="small soft">${o}</p>`).join("")}</section>`:"");
+ document.getElementById("bar").innerHTML=`<div>Lage ${Object.entries(LAGEN).map(([k,x])=>`<button data-l="${k}" aria-pressed="${k===l}">${x.name}</button>`).join("")}</div>`;
+ try{history.replaceState(null,"","?lage="+l)}catch(e){}
+}
+document.getElementById("bar").onclick=e=>{const k=e.target.dataset.l;if(k){l=k;draw();document.querySelector(`#bar [data-l="${k}"]`).focus()}};
+document.getElementById("app").onclick=e=>{if(e.target.closest("a"))e.preventDefault()};
+draw();
+</script>
+</body>
+</html>

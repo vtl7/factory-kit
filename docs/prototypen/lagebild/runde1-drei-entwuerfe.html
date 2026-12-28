@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PROTOTYP Lagebild</title>
+<style>
+:root{--bg:#f6f7f7;--card:#fff;--ink:#1b2224;--soft:#5b6669;--line:#dde2e3;--need:#a84300;--needbg:#fdf0e6;--bad:#b3261e;--badbg:#fcecea;--run:#1f6f78;--tint:#ecefef}
+@media(prefers-color-scheme:dark){:root{--bg:#14181a;--card:#1d2224;--ink:#e8ecec;--soft:#9aa6a9;--line:#30383b;--need:#ffb27a;--needbg:#3a2616;--bad:#ff9d95;--badbg:#3f1f1d;--run:#7cc7cf;--tint:#283032}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;padding-bottom:90px}
+main{max-width:1180px;margin:0 auto;padding:24px 24px 40px}
+h1{font-size:20px;margin:0}h2{font-size:16px;margin:0}h3{font-size:15px;margin:0}p{margin:0}
+header{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 16px;margin-bottom:20px}
+header .stand{color:var(--soft);font-size:13px;margin-left:auto}
+.soft{color:var(--soft)}.small{font-size:13px}
+.note{border:1px solid var(--line);background:var(--card);border-radius:8px;padding:8px 14px;margin-bottom:12px;font-size:14px}
+.tag{display:inline-block;font-size:12px;border-radius:4px;padding:1px 7px;background:var(--tint);color:var(--ink);white-space:nowrap}
+.tag.need{background:var(--needbg);color:var(--need)}.tag.bad{background:var(--badbg);color:var(--bad)}
+.title{font-weight:600}.title a{color:inherit;text-decoration:none}.title a:hover{text-decoration:underline}
+.act{color:var(--need)}
+.steps{display:inline-flex;gap:3px;vertical-align:middle;margin-right:7px}
+.steps i{width:16px;height:5px;border-radius:2px;background:var(--line)}.steps i.on{background:var(--run)}
+.empty{color:var(--soft);padding:10px 0}
+/* A */
+.A section{margin-bottom:28px}.A .head{display:flex;gap:10px;align-items:baseline;margin-bottom:8px}
+.A .needbox{background:var(--card);border:1px solid var(--line);border-radius:10px}
+.A .row{display:grid;grid-template-columns:140px minmax(0,1fr) 130px;gap:4px 18px;padding:12px 18px;border-top:1px solid var(--line)}
+.A .row:first-child{border-top:0}.A .row .when{text-align:right}
+.A .need .title{font-size:17px}.A .quiet .row{padding:8px 18px}
+/* B */
+.B .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:16px;align-items:start}
+.B .proj{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 18px}
+.B .proj.hot{border-color:var(--need)}
+.B .phead{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.B .it{padding:10px 0 0;margin-top:10px;border-top:1px solid var(--line)}
+/* C */
+.C .cols{display:grid;grid-template-columns:1.35fr 1fr 1fr 1fr;gap:16px;align-items:start}
+.C .col{background:var(--tint);border-radius:10px;padding:12px}
+.C .col .head{display:flex;justify-content:space-between;margin:0 4px 10px}
+.C .it{background:var(--card);border-radius:8px;padding:10px 12px;margin-bottom:8px}
+@media(max-width:860px){.C .cols{grid-template-columns:1fr}.A .row{grid-template-columns:1fr}.A .row .when{text-align:left}}
+/* Umschalter, gehört nicht zum Entwurf */
+#bar{position:fixed;left:50%;bottom:14px;transform:translateX(-50%);background:#1b2224;color:#fff;border-radius:12px;padding:8px 12px;display:flex;flex-wrap:wrap;justify-content:center;gap:6px 14px;font-size:13px;width:max-content;max-width:calc(100% - 24px);border:1px solid #48545a}
+#bar div{display:flex;gap:4px;align-items:center;flex-wrap:wrap}
+#bar button{font:inherit;color:#fff;background:transparent;border:1px solid transparent;border-radius:7px;padding:4px 9px;cursor:pointer}
+#bar button[aria-pressed=true]{background:#fff;color:#1b2224}#bar button:focus-visible{outline:2px solid #7cc7cf}
+</style>
+</head>
+<body>
+<main id="app"></main>
+<nav id="bar" aria-label="Prototyp-Umschalter"></nav>
+<script>
+// PROTOTYP zu Ticket 48. Wegwerfcode, alle Projekte und Aufträge sind erfunden.
+const STEPS=["baut","prüft","CI","Abnahme"];
+const need=(p,n,t,why,act,moved,tag,bad)=>({g:"need",p,n,t,why,act,moved,tag,bad});
+const look=(p,n,t,why,moved,slice)=>({g:"look",p,n,t,why,moved,slice});
+const run=(p,n,t,step,slice,moved,extra)=>({g:"run",p,n,t,step,slice,moved,extra});
+const next=(p,n,t,from)=>({g:"next",p,n,t,from});
+const LAGEN={
+ viel:{name:"Viel los",
+  projects:["beispiel-shop","kochbuch","wetterstation","vereinsheft","notizblock"],
+  quota:"Partner pausiert bis 16:40 Uhr. 2 Aufträge warten darauf.",
+  items:[
+   need("wetterstation",31,"Messwerte fehlen seit dem letzten Ausliefern","Auslieferung abgebrochen","Vorschlag lesen und entscheiden","vor 40 Min.","Vorfall",true),
+   need("beispiel-shop",12,"Warenkorb merkt sich Artikel","Merge auf T2 braucht deine Freigabe","In der Sitzung freigeben","vor 12 Min.","Freigabe"),
+   need("kochbuch",8,"Rezepte nach Zutaten suchen","Der Agent hat eine Frage gestellt","In der Sitzung antworten","vor 3 Min.","Frage"),
+   need("vereinsheft",19,"Termine als Liste drucken","Nach drei Prüfrunden festgefahren","Eine fachliche Frage beantworten","vor 2 Tagen","Festgefahren"),
+   look("beispiel-shop",14,"Versandkosten je Land","Sitzung ruht, Auftrag ist noch in Arbeit","vor 1 Std.","2/3"),
+   run("kochbuch",9,"Einkaufsliste teilen","baut","1/2","vor 5 Min.",""),
+   run("wetterstation",28,"Warnung bei Sturm","prüft","3/3","vor 8 Min.","Runde 2 · T2"),
+   run("vereinsheft",22,"Fotos verkleinern","CI","2/2","vor 1 Min.","nicht auf diesem Rechner"),
+   next("notizblock",5,"Notizen anheften","aus dem Stapel")],
+  old:[["beispiel-shop","4 Ideen über 30 Tage, älteste: Gutscheine"],["notizblock","2 Konzepte über 30 Tage, ältestes: Papierkorb"]]},
+ pause:{name:"Nach 3 Wochen Pause",
+  projects:["beispiel-shop","kochbuch","wetterstation","vereinsheft","notizblock"],
+  items:[
+   need("beispiel-shop",12,"Warenkorb merkt sich Artikel","Kriterium 3 braucht deine Abnahme","Ansehen und abnehmen","vor 20 Tagen","Wartet auf dich"),
+   look("kochbuch",9,"Einkaufsliste teilen","Keine Sitzung mehr da","vor 21 Tagen","1/2"),
+   look("vereinsheft",22,"Fotos verkleinern","Sitzung ruht, Auftrag ist noch in Arbeit","vor 19 Tagen","2/2"),
+   next("wetterstation",33,"Regenmenge je Monat","aus dem Stapel"),
+   next("notizblock",5,"Notizen anheften","aus dem Stapel")],
+  old:[["beispiel-shop","3 Aufträge im Stapel über 14 Tage, ältester: Gutscheine"],["notizblock","2 Konzepte über 30 Tage, ältestes: Papierkorb"]]},
+ ruhig:{name:"Ruhig",
+  projects:["beispiel-shop","kochbuch"],
+  items:[run("beispiel-shop",14,"Versandkosten je Land","baut","2/3","vor 4 Min.",""),next("kochbuch",11,"Portionen umrechnen","aus dem Stapel")],old:[]},
+ luecke:{name:"Quelle fehlt",
+  projects:["beispiel-shop","kochbuch","wetterstation"],
+  gap:"Aufträge von wetterstation sind gerade nicht lesbar. Wartende Sitzungen von dort erscheinen trotzdem.",
+  items:[
+   need("wetterstation",null,"Sitzung ohne lesbaren Auftrag","Der Agent hat eine Frage gestellt","In der Sitzung antworten","unbekannt","Frage"),
+   run("beispiel-shop",14,"Versandkosten je Land","baut","2/3","vor 4 Min.",""),
+   next("kochbuch",11,"Portionen umrechnen","aus dem Stapel")],old:[]}
+};
+const VARS={A:"Nach Dringlichkeit",B:"Nach Projekt",C:"Spalten"};
+const q=new URLSearchParams(location.search);
+let v=VARS[q.get("variant")]?q.get("variant"):"A", l=LAGEN[q.get("lage")]?q.get("lage"):"viel";
+const of=(L,g)=>L.items.filter(i=>i.g===g);
+const link=i=>`<a href="#" title="Issue öffnen">${i.t}</a>${i.n?` <span class="soft small">#${i.n}</span>`:""}`;
+const tag=i=>`<span class="tag ${i.bad?"bad":"need"}">${i.tag}</span>`;
+const steps=i=>`<span class="steps" aria-hidden="true">${STEPS.map((s,k)=>`<i class="${k<=STEPS.indexOf(i.step)?"on":""}"></i>`).join("")}</span>${i.step}${i.slice?` · Scheibe ${i.slice}`:""}${i.extra?` · ${i.extra}`:""}`;
+const detail=i=>i.g==="need"?`${tag(i)} ${i.why}. <span class="act">${i.act}</span>`:i.g==="look"?`${i.why}${i.slice?` · Scheibe ${i.slice}`:""}`:i.g==="run"?steps(i):`Vorschlag ${i.from}`;
+const moved=i=>i.moved?`bewegt ${i.moved}`:"";
+const count=(n,one,many)=>`${n} ${n===1?one:many}`;
+const headline=L=>{const n=of(L,"need").length;return `<header><h1>${n?`${count(n,"Sache braucht","Sachen brauchen")} dich`:"Gerade braucht dich nichts"}</h1><span class="stand">Stand 14:05 Uhr</span></header>${L.gap?`<p class="note">${L.gap}</p>`:""}${L.quota?`<p class="note">${L.quota}</p>`:""}`};
+const views={
+A(L){
+ const row=i=>`<div class="row"><span class="soft">${i.p}</span><div><div class="title">${link(i)}</div><div class="small">${detail(i)}</div></div><span class="when soft small">${moved(i)}</span></div>`;
+ const sec=(g,name,cls)=>{const x=of(L,g);return x.length?`<section class="${cls}"><div class="head"><h2>${name}</h2></div><div class="needbox">${x.map(row).join("")}</div></section>`:""};
+ return headline(L)+sec("need","Gebraucht","need")+sec("look","Nachsehen","quiet")+sec("run","Läuft","quiet")+sec("next","Als Nächstes","quiet")+(L.old.length?`<section><div class="head"><h2>Liegt lange</h2></div>${L.old.map(o=>`<p class="small soft">${o[0]}: ${o[1]}</p>`).join("")}</section>`:"")},
+B(L){
+ const rank=p=>{const i=L.items.findIndex(x=>x.p===p);return i<0?99:i};
+ return headline(L)+`<div class="grid">${[...L.projects].sort((a,b)=>rank(a)-rank(b)).map(p=>{
+  const x=L.items.filter(i=>i.p===p),n=x.filter(i=>i.g==="need").length,o=L.old.filter(o=>o[0]===p);
+  const name={need:"",look:"Nachsehen",run:"Läuft",next:"Als Nächstes"};
+  return `<section class="proj ${n?"hot":""}"><div class="phead"><h2>${p}</h2>${n?`<span class="tag need">braucht dich</span>`:""}</div>${x.map(i=>`<div class="it">${name[i.g]?`<div class="soft small">${name[i.g]}</div>`:""}<div class="title">${link(i)}</div><div class="small">${detail(i)}</div><div class="soft small">${moved(i)}</div></div>`).join("")}${o.map(o=>`<div class="it small soft">Liegt lange: ${o[1]}</div>`).join("")}</section>`}).join("")}</div>`},
+C(L){
+ const col=(g,name)=>{const x=of(L,g);return `<section class="col"><div class="head"><h2>${name}</h2><span class="soft">${x.length}</span></div>${x.map(i=>`<div class="it"><div class="soft small">${i.p}</div><div class="title">${link(i)}</div><div class="small">${detail(i)}</div><div class="soft small">${moved(i)}</div></div>`).join("")||`<p class="empty small">Nichts</p>`}${g==="next"?L.old.map(o=>`<p class="small soft" style="margin:8px 4px">Liegt lange, ${o[0]}: ${o[1]}</p>`).join(""):""}</section>`};
+ return headline(L)+`<div class="cols">${col("need","Gebraucht")}${col("look","Nachsehen")}${col("run","Läuft")}${col("next","Als Nächstes")}</div>`}
+};
+function draw(){
+ const app=document.getElementById("app");app.className=v;app.innerHTML=views[v](LAGEN[l]);
+ const b=(k,x,cur,kind)=>`<button data-${kind}="${k}" aria-pressed="${k===cur}">${kind==="v"?k+" ":""}${x}</button>`;
+ document.getElementById("bar").innerHTML=`<div>Entwurf ${Object.entries(VARS).map(([k,x])=>b(k,x,v,"v")).join("")}</div><div>Lage ${Object.entries(LAGEN).map(([k,x])=>b(k,x.name,l,"l")).join("")}</div>`;
+ try{history.replaceState(null,"",`?variant=${v}&lage=${l}`)}catch(e){}
+}
+document.getElementById("bar").onclick=e=>{const d=e.target.dataset;if(d.v)v=d.v;if(d.l)l=d.l;if(d.v||d.l){draw();document.querySelector(`#bar [data-${d.v?"v":"l"}="${d.v||d.l}"]`).focus()}};
+document.getElementById("app").onclick=e=>{if(e.target.closest("a"))e.preventDefault()};
+draw();
+</script>
+</body>
+</html>
