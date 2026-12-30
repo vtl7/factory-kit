@@ -71,6 +71,8 @@ Danach trägt `fabrik init` jedes Projekt dort ein, und Bau und Prüfung senden 
 
 `fabrik daten sammeln` ergänzt, was bei GitHub schon steht: Zeitpunkte, Größe, Stufe, Prüfurteile, Reverts und Eingriffe aller eingetragenen Projekte, ohne Titel und Texte. Dabei holt er auch die Zählwerte ab, die Cloud-Sitzungen mit `cloud_kommentare: an` als Kommentar am Issue hinterlassen, und löscht diese Kommentare danach. Der Befehl läuft nur auf Aufruf.
 
+`fabrik auswertung` rechnet aus dem Daten-Repo fünf Kennzahlen je Aufstellung, mit Fallzahl und Unsicherheit, und nennt die auffälligen Aufträge. Gedacht ist die Ausgabe für die KI: In einer Sitzung im Ordner des Kits führt der Skill `auswertung` von dort zu höchstens drei Vorschlägen. Geändert wird nur nach deinem Ja. Jede Auswertung hinterlässt im Daten-Repo einen Eintrag ohne Freitext. Befehl und Skill bleiben im Kit und werden in kein Projekt kopiert.
+
 ## Versionen
 
 Das Kit folgt [Semantic Versioning](https://semver.org/lang/de/). Die Nummer steht in `kit/VERSION`, die Änderungen je Version in [CHANGELOG.md](CHANGELOG.md). `fabrik init` schreibt die Kit-Version samt Commit nach `.claude/fabrik/VERSION` und in den Kopf von `.fabrik/fabrik.yml`. So ist in jedem Projekt nachvollziehbar, welcher Stand eingebunden ist:

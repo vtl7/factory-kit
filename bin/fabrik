@@ -5,6 +5,7 @@
   fabrik setup [--partner codex|keiner]  einmal je Rechner
   fabrik version                         Kit-Version, im Projekt auch die eingebundene
   fabrik daten einrichten|senden|sammeln|status  Ereignisse im eigenen privaten Daten-Repo sammeln
+  fabrik auswertung [eintragen|nachtragen|wortpruefung]  Daten-Repo auswerten (nur aus dem Kit)
 """
 
 import argparse
@@ -18,6 +19,8 @@ from pathlib import Path
 
 KIT = Path(__file__).resolve().parent.parent / "kit"
 sys.path.insert(0, str(KIT / "fabrik"))
+sys.path.insert(0, str(KIT / "auswertung"))
+import auswertung  # noqa: E402
 import daten  # noqa: E402
 import fabrik_lib as lib  # noqa: E402
 
@@ -346,8 +349,10 @@ def main(argv=None):
     p.add_argument("--partner", choices=("codex", "keiner"))
     sub.add_parser("version", help="Version des Kits und des eingebundenen Stands zeigen")
     daten.add_commands(sub.add_parser("daten", help="Ereignisse im eigenen privaten Daten-Repo sammeln"))
+    auswertung.add_commands(sub.add_parser("auswertung", help="private Daten auswerten"))
     args = parser.parse_args(argv)
-    commands = {"init": cmd_init, "setup": cmd_setup, "version": cmd_version, "daten": daten.execute}
+    commands = {"init": cmd_init, "setup": cmd_setup, "version": cmd_version, "daten": daten.execute,
+                "auswertung": lambda args: auswertung.execute(args, KIT.parent)}
     try:
         return commands[args.cmd](args)
     except lib.FabrikError as exc:
