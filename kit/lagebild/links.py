@@ -20,6 +20,9 @@ SENTENCES = {
     'festgefahren': 'Auftrag #%d ist festgefahren. Was soll ich entscheiden?',
     'abnahme': 'Auftrag #%d wartet auf meine Abnahme',
     'wartet': 'Auftrag #%d wartet auf mich. Was brauchst du von mir?',
+    'start': 'Starte Auftrag #%d',
+    'konzept': 'Lass uns das Konzept #%d klären',
+    'idee': 'Lass uns über die Idee #%d sprechen',
 }
 FAILED = 'Öffnen ist fehlgeschlagen. '
 

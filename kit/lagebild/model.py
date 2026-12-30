@@ -158,10 +158,13 @@ def build(snapshot, settings, now):
             grouped.setdefault((session['repo'], session.get('issue')), []).append(session)
     for group in grouped.values():
         group.sort(key=lambda x: STATE_RANK.get(x.get('state'), 4))
-    needed, looking, running = [], [], []
+    needed, looking, running, next_up, lying = [], [], [], [], []
     stale = broken or not fresh_sessions
     loading = sat is None and not sessions.get('error')
     for repo in projects:
+        project_busy = False
+        possible = []
+        old = []
         source = snapshot['github'].get(repo, {})
         at, data, error = source.get('at'), source.get('data'), source.get('error')
         age = now - at if at is not None else float('inf')
@@ -243,6 +246,7 @@ def build(snapshot, settings, now):
                         if pr and pr['merged'] else ('Wartet auf dich', 'Hier braucht es deine Entscheidung.',
                                                      'Im Leitstand entscheiden', 4))
             if kind:
+                project_busy = True
                 row.update(kind=kind[0], reason=kind[1], action=kind[2])
                 if waiting:
                     row['target'] = _session_target(local[0], 'session')
@@ -255,6 +259,7 @@ def build(snapshot, settings, now):
                 needed.append((priority, moved if moved is not None else float('inf'), row))
             elif issue and ('In Arbeit' in labels or state == 'arbeitet' or
                             (active and not {'Stapel', 'Idee', 'Konzept'} & labels)):
+                project_busy = True
                 row['target'] = build_target or github_target
                 row['goes'] = _goes(row['target'])
                 reason = (_look(issue, local, record, live, moved, settings, now)
@@ -266,8 +271,46 @@ def build(snapshot, settings, now):
                     looking.append(row)
                 else:
                     running.append(row)
+            elif issue and not local and not {'Vorfall', 'Wartet auf dich', 'Festgefahren',
+                                               'In Arbeit'} & labels:
+                category = next((label for label in ('Stapel', 'Konzept', 'Idee') if label in labels), None)
+                if category:
+                    if not any(p['open'] or p['merged'] for p in related):
+                        possible.append((category, issue, moved))
+                    days = getattr(settings, {'Stapel': 'stapel_liegt_tage',
+                                              'Konzept': 'konzept_liegt_tage',
+                                              'Idee': 'idee_liegt_tage'}[category])
+                    if moved is not None and now - moved > days * 86400:
+                        old.append((issue, moved))
+        if not project_busy and not broken and fresh_sessions and not error and age <= settings.github_alt_s:
+            rank = {'Stapel': 0, 'Konzept': 1, 'Idee': 2}
+            possible.sort(key=lambda x: (rank[x[0]], 0 if x[0] == 'Stapel' and
+                                         'Dringend' in x[1]['labels'] else 1, x[1]['number']))
+            if possible:
+                category, issue, moved = possible[0]
+                word = {'Stapel': 'start', 'Konzept': 'konzept', 'Idee': 'idee'}[category]
+                target = _lead_target(repo, snapshot, session_data, fresh_sessions, word, issue['number'], None)
+                next_up.append({'project': name, 'title': issue['title'], 'number': issue['number'],
+                                'url': issue['url'], 'pr': None, 'sessions': [], 'moved': moved,
+                                'urgent': 'Dringend' in issue['labels'],
+                                'kind': {'Stapel': 'Auftrag', 'Konzept': 'Konzept', 'Idee': 'Idee'}[category],
+                                'reason': {'Stapel': 'Nächster im Stapel.',
+                                           'Konzept': 'Ältestes Konzept, noch nicht geklärt.',
+                                           'Idee': 'Älteste Idee.'}[category],
+                                'action': '', 'details': [], 'worker': None,
+                                'repo': repo, 'target': target, 'goes': _goes(target)})
+        if old:
+            issue, moved = min(old, key=lambda x: x[1])
+            count_old = len(old)
+            days = int((now - moved) // 86400)
+            reason = ('1 Eintrag liegt lange, seit %d Tagen.' % days if count_old == 1 else
+                      '%d Einträge liegen lange, der älteste seit %d Tagen.' % (count_old, days))
+            lying.append({'project': name, 'title': issue['title'], 'number': issue['number'],
+                          'url': issue['url'], 'pr': None, 'sessions': [], 'moved': moved,
+                          'kind': None, 'urgent': False, 'reason': reason, 'action': '',
+                          'details': [], 'worker': None})
     needed.sort(key=lambda x: (x[0], x[1]))
-    for rows in (looking, running):
+    for rows in (looking, running, next_up, lying):
         rows.sort(key=lambda x: x['moved'] if x['moved'] is not None else float('inf'))
     count = len(needed)
     needing = '%d %s dich' % (count, 'Sache braucht' if count == 1 else 'Sachen brauchen')
@@ -284,5 +327,9 @@ def build(snapshot, settings, now):
         groups.append({'key': 'nachsehen', 'title': 'Nachsehen', 'rows': looking})
     if running:
         groups.append({'key': 'laeuft', 'title': 'Läuft', 'rows': running})
+    if next_up:
+        groups.append({'key': 'naechstes', 'title': 'Als Nächstes', 'rows': next_up})
+    if lying:
+        groups.append({'key': 'liegt', 'title': 'Liegt lange', 'rows': lying})
     return {'stand': now, 'headline': headline, 'count': count, 'notes': notes,
             'loading': loading, 'groups': groups}
