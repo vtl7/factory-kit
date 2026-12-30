@@ -126,13 +126,6 @@ text-decoration:none
 .title:hover{
 text-decoration:underline
 }
-button.title,button.title:hover{
-background:none;
-border:0;
-padding:0;
-text-align:left;
-white-space:normal
-}
 .row.clickable{
 cursor:pointer
 }

@@ -46,12 +46,14 @@ function rowView(row, needed) {
   const middle = element('div', undefined, 'middle');
   const title = element('div');
   if (row.id) {
-    const button = element('button', row.title, 'title open');
-    button.type = 'button';
-    title.append(button);
+    const open = element('a', row.title, 'title open');  // ein Link bricht um, ein Knopf nicht
+    open.href = '#';
+    open.addEventListener('click', event => event.preventDefault());
+    title.append(open);
     outer.classList.add('clickable');
     outer.addEventListener('click', event => {
-      if (!event.target.closest('a') && !window.getSelection().toString()) follow(row.id);
+      const other = event.target.closest('a:not(.open)');
+      if (!other && !window.getSelection().toString()) follow(row.id);
     });
   } else {
     title.append(link(row.title, row.url, 'title'));

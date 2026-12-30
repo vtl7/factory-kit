@@ -376,14 +376,15 @@ Die Scheiben 5 und 6 ändern Skripte in den Projekten und wirken dort erst nach 
 
 ### Vor dem Bau zu prüfen
 
-Ein kurzer Versuch mit eigenen Testsitzungen, bevor das Auftragsblatt bestätigt wird:
+Ein kurzer Versuch mit eigenen Testsitzungen, bevor das Auftragsblatt bestätigt wird. Für Scheibe 5:
 
-| Scheibe | Offen |
+| Frage | Ergebnis |
 | --- | --- |
-| 5 | Öffnet `claude://resume` die Sitzung auch über den Klick auf der Seite? Geprüft ist dieser Link bisher nur direkt über macOS |
-| 5 | Klappen Kopieren und Öffnen mit demselben Klick, und steht der Satz in der neuen Sitzung wirklich schon im Eingabefeld? |
-| 5 | Was passiert beim Klick auf eine laufende Sitzung aus dem Terminal? |
-| 5 | Woran erkennt ein Kit-Skript sicher, dass es im Leitstand läuft? |
+| Öffnet `claude://resume` die Sitzung auch über den Klick auf der Seite? | Der Klick kommt beim Server an, und der ruft denselben Befehl auf, mit dem der Link schon über macOS geprüft ist. Am Stück von der Seite bis in die App ist es **offen** |
+| Klappen Kopieren und Öffnen mit demselben Klick? | Stellt sich nicht mehr: Kopiert und geöffnet wird vom Server |
+| Steht der Satz in der neuen Sitzung schon im Eingabefeld? | **Offen.** Er liegt deshalb immer auch in der Zwischenablage |
+| Was passiert beim Klick auf eine laufende Sitzung aus dem Terminal? | **Offen.** Laut [Doku](https://code.claude.com/docs/en/sessions) schreiben zwei Prozesse sonst in denselben Verlauf, deshalb wird sie nicht geöffnet |
+| Woran erkennt ein Kit-Skript sicher, dass es im Leitstand läuft? | Gar nicht von selbst. Der Skill `auftrag` meldet ihn ausdrücklich |
 
 Vor Scheibe 4 geprüft, mit eigenen Testsitzungen und einer Attrappe statt des Modells:
 
