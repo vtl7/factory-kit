@@ -83,7 +83,7 @@ def load(limit=daten.MANUAL_LIMIT_S, wait=True):
             for path in sorted((store.clone / 'ereignisse' / project).glob('*/*.jsonl')):
                 try:
                     lines = path.read_text(encoding='utf-8').splitlines()
-                except OSError:
+                except (ValueError, OSError):
                     data['invalid'] += 1
                     continue
                 for line in lines:
@@ -96,7 +96,7 @@ def load(limit=daten.MANUAL_LIMIT_S, wait=True):
                         if key not in seen:
                             gathered.append(row)
                             seen.add(key)
-                    except (ValueError, lib.FabrikError):
+                    except (ValueError, RecursionError, lib.FabrikError):
                         data['invalid'] += 1
             data['events'][project] = gathered
         for path in sorted((store.clone / 'auswertungen').glob('*.json')):
@@ -159,7 +159,13 @@ def orders(project, issues, prs, rows):
         partner = lambda r: r.get('hersteller') not in ('claude', 'kit')
         pstarts = sum(r['ereignis'] == 'lauf_start' and partner(r) for r in own)
         ends = [r for r in own if r['ereignis'] == 'lauf_ende' and partner(r)]
-        complete = captured and pstarts <= len(ends)
+        # Was GitHub über den Partner weiß, muss in den Läufen vorkommen, sonst ist der Verbrauch unbekannt.
+        built = {r.get('hersteller') for r in ends if r.get('rolle') == 'bauen'}
+        missing = any(name not in built and name != 'claude' for pr in related for name in pr.get('gebaut_von', []))
+        judged = sum(v.get('pruefer', 'claude') != 'claude' for v in verdicts)
+        reviewed = sum(r.get('rolle') == 'pruefen' for r in ends)
+        ran = any(r['ereignis'] in ('lauf_start', 'lauf_ende') for r in own)
+        complete = ran and not missing and judged <= reviewed and pstarts <= len(ends)
         def total(key):
             return sum(r['zaehler'][key] for r in ends) if complete and all(key in r.get('zaehler', {}) for r in ends) else None
         result.append({'project': project, 'number': number, 'issue': issue, 'prs': related,
@@ -238,9 +244,11 @@ def _metric(values, name):
         return share(sum(bool(o['damage']) for o in values), len(values))
     if name == 'dauer':
         return _duration(values) + ('; %d unbekannt' % sum(o['duration'] is None for o in values) if any(o['duration'] is None for o in values) else '')
-    points = [o['points'] for o in values if o['points'] is not None]
     known = [o for o in values if o['halts'] is not None]
-    return median(points, 'Punkte') + '; Halt: ' + share(sum(o['halts'] > 0 for o in known), len(known))
+    points_unknown = sum(o['points'] is None for o in values)
+    return (_points(values) + ('; %d Punkte unbekannt' % points_unknown if points_unknown else '')
+            + '; Halt: ' + share(sum(o['halts'] > 0 for o in known), len(known))
+            + ('; %d Halt unbekannt' % (len(values) - len(known)) if len(known) != len(values) else ''))
 
 
 def _judgment(before, after, name):
@@ -319,7 +327,7 @@ def closed_jobs_since_last_evaluation(limit=daten.AUTO_LIMIT_S):
 def report(data, kit_repo=None):
     projects = data['projects']
     snapshots_by_project = data['snapshots']
-    entries = sorted(data['entries'], key=lambda item: item[1]['zeit'])
+    entries = sorted(data['entries'], key=lambda item: stamp(item[1]['zeit']))
     all_orders, issues_by_project = _all_orders(data)
     recent, last = _recent_orders(data, all_orders)
     lines = ['# Auswertung', '', '%d abgeschlossene Aufträge; seit der letzten Auswertung (%s): %d.' % (
@@ -404,7 +412,7 @@ def report(data, kit_repo=None):
         for key, rows in appearances.items():
             seen = set()
             old = None
-            for row in sorted(rows, key=lambda r: r['zeit']):
+            for row in sorted(rows, key=lambda r: stamp(r['zeit'])):
                 model = row['modell']
                 if model not in seen and old is not None:
                     changes.append((stamp(row['zeit']), key, old, model))
@@ -417,13 +425,15 @@ def report(data, kit_repo=None):
                     matching = [row for row in order['events'] if row.get('rolle') == key[0]
                                 and row.get('hersteller') == key[1] and row.get('stufe') == key[2]
                                 and row.get('modell')]
-                    return (stamp(min(row['zeit'] for row in matching)), {row['modell'] for row in matching}) if matching else (None, set())
+                    return (min(stamp(row['zeit']) for row in matching), {row['modell'] for row in matching}) if matching else (None, set())
                 before = [order for order in all_orders if assignment(order)[1] == {old} and assignment(order)[0] < cut]
                 after = [order for order in all_orders if assignment(order)[1] == {new} and assignment(order)[0] >= cut]
                 unknown = len(all_orders) - len(before) - len(after)
                 changed_rows.append((cut.date(), ' / '.join(filter(None, key)), old + ' -> ' + new,
                                      *(_metric(before, m) + ' / ' + _metric(after, m) + ' / ' + _judgment(before, after, m) for m in ('runden', 'eingriffe', 'schaden')),
-                                     _duration(before) + ' / ' + _duration(after), _mix(before) + ' / ' + _mix(after), unknown))
+                                     _metric(before, 'dauer') + ' / ' + _metric(after, 'dauer'), _mix(before) + ' / ' + _mix(after), unknown))
+            if len(changes) > 3:
+                lines.append('%d ältere Wechsel nicht gezeigt.' % (len(changes) - 3))
             lines.append(_table(('Schnitt', 'Rolle / Hersteller / Stufe', 'Wechsel', 'ohne Runde', 'ohne Eingriff', 'Schaden', 'Dauer', 'Mischung', 'nicht zuzuordnen'), changed_rows))
         else:
             lines.append('Keine.')
@@ -529,18 +539,22 @@ def check_words(text, kit_root):
     if settings:
         store = daten.Store(settings[0], daten.AUTO_LIMIT_S)
         path = store.clone / 'projekte.yml'
-        if path.is_file():
-            own_repo = usage.repository_name(root)
-            # Konto und Name des Kits sind öffentlich, auch wenn andere Projekte unter demselben Konto liegen.
-            public = {word.casefold() for word in (own_repo, *own_repo.split('/'))}
-            for key, project in store.projects().items():
-                repo = project['repo']
-                if repo == own_repo:
+        if not path.is_file():  # ohne Projektliste gilt der Text nicht als geprüft
+            with daten.store_lock(True):
+                store.sync()
+            if not path.is_file():
+                raise lib.FabrikError('Private Begriffe nicht geprüft: Die Projekte aus dem Daten-Repo fehlen.')
+        own_repo = usage.repository_name(root)
+        # Konto und Name des Kits sind öffentlich, auch wenn andere Projekte unter demselben Konto liegen.
+        public = {word.casefold() for word in (own_repo, *own_repo.split('/'))}
+        for key, project in store.projects().items():
+            repo = project['repo']
+            if repo == own_repo:
+                continue
+            for word in (key, repo, *repo.split('/')):
+                if word.casefold() in public:
                     continue
-                for word in (key, repo, *repo.split('/')):
-                    if word.casefold() in public:
-                        continue
-                    patterns.append((word, re.compile(r'(?<!\w)' + re.escape(word) + r'(?!\w)', re.I)))
+                patterns.append((word, re.compile(r'(?<!\w)' + re.escape(word) + r'(?!\w)', re.I)))
     return [(number, word) for number, line in enumerate(text.splitlines(), 1)
             for word, pattern in patterns if pattern.search(line)]
 

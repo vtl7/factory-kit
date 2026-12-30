@@ -292,6 +292,7 @@ Festlegungen, die der Bau getroffen hat:
 - **Aufstellung:** aus den Läufen mit `rolle` `bauen` und `pruefen`, ergänzt um `gebaut_von` und die Prüfer der Urteile. Ohne Modell heißt es „Modell unbekannt“. „Allein“ heißt, dass jeder prüfende Hersteller auch gebaut hat, oder dass das Issue `Prüfung: Claude allein` trägt. „Über Kreuz“ heißt ohne Überschneidung, sonst „gemischt“.
 - **Runden:** Urteile `CHANGES` und `ESCALATE` über alle PRs des Auftrags. Ohne jedes Urteil ist die Zahl unbekannt.
 - **Schaden:** `Festgefahren` (auch ab drei Runden, falls das Label schon entfernt ist), `Vorfall` am Issue des Auftrags oder ein gemergter Revert eines seiner PRs. Ein Vorfall in einem eigenen Issue lässt sich keinem Auftrag zuordnen und zählt nur über die Rücknahme.
+- **Verbrauch:** unbekannt, wenn die Läufe nicht decken, was GitHub über den Partner weiß (`gebaut_von`, seine Urteile).
 - **Dauer:** vom ersten `lauf_start` beim Bauen bis zum letzten Merge ohne Reverts.
 - **Deutlicher Unterschied:** Das Intervall der Differenz (Newcombe, aus Wilson) enthält die 0 nicht, bei mindestens 5 Fällen je Seite. Nur Anteile werden so beurteilt, Dauer und Verbrauch stehen ohne Urteil.
 - **Umgesetzt** ist ein angenommener Vorschlag mit dem Schließen seines Issues, bei Änderungen am Rechner mit dem Eintrag. Vorschläge ans Kit lassen sich nur beurteilen, wenn das Kit selbst eingetragen ist. Wann ein Projekt die Änderung mit `fabrik init` übernommen hat, fließt nicht ein.

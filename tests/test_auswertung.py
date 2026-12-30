@@ -1,4 +1,6 @@
 import json
+import os
+import shutil
 import sys
 import unittest
 from pathlib import Path
@@ -257,3 +259,75 @@ class FormatTest(unittest.TestCase):
                 'snapshots': {'probe': [{'schema': 1, 'projekt': 'probe', 'stand': STAMP, 'issues': [issue()],
                                          'prs': [pr()]}]}}
         self.assertIn('| unbekannt (0 Fälle) | unbekannt | Punkte 1, Tokens 1, Halt 1 |', a.report(data))
+
+
+def one_project(issues, prs, rows, entries=()):
+    return {'projects': {'probe': {'repo': 'own/probe'}}, 'events': {'probe': rows}, 'entries': list(entries),
+            'invalid': 0, 'snapshots': {'probe': [{'schema': 1, 'projekt': 'probe', 'stand': STAMP,
+                                                   'issues': issues, 'prs': prs}]}}
+
+
+class UnknownTest(unittest.TestCase):
+    """What GitHub knows about the partner must be covered by the events, otherwise it is unknown."""
+
+    def consumption(self, rows, **fields):
+        [order] = a.orders('probe', {1: issue()}, {2: pr(**fields)}, rows)
+        return order['points'], order['tokens_out']
+
+    def test_partial_consumption_is_unknown(self):
+        verdict = {'urteil': 'APPROVE', 'zeit': STAMP, 'pruefer': 'codex'}
+        counted = dict(rolle='pruefen', hersteller='codex', zaehler={'punkte': 5, 'tokens_ausgabe': 7}, pr=2)
+        review = [event('lauf_ende', **counted)]
+        self.assertEqual(self.consumption(review, urteile=[verdict]), (5, 7))
+        self.assertEqual(self.consumption(review, urteile=[verdict] * 3), (None, None))
+        self.assertEqual(self.consumption(review, gebaut_von=['codex']), (None, None))
+        self.assertEqual(self.consumption([event('bremse', hersteller='codex', rolle='bauen')]), (None, None))
+        claude = [event('lauf_ende', rolle='bauen', hersteller='claude')]
+        self.assertEqual(self.consumption(claude, gebaut_von=['claude']), (0, 0))
+
+    def test_comparisons_name_the_unknown_cases(self):
+        rows = [event('lauf_ende', rolle='bauen', hersteller='codex', zaehler={'punkte': 4, 'punkte_untergrenze': 1})]
+        orders = a.orders('probe', {1: issue(), 3: issue(3)}, {2: pr(), 4: pr(4, issues=[3])}, rows)
+        text = a._metric(orders, 'verbrauch')
+        for part in ('Median 4 Punkte (n=1)', 'davon 1 nur Untergrenze', '1 Punkte unbekannt', '1 Halt unbekannt'):
+            self.assertIn(part, text)
+
+    def test_model_change_names_unknown_durations_and_orders_by_time_not_text(self):
+        rows = []
+        for number, zeit, model in ((1, '2026-01-01T12:00:00+02:00', 'old'),
+                                    (3, '2026-01-01T11:00:00+00:00', 'new')):
+            rows.append(event('lauf_start', issue=number, zeit=zeit, rolle='bauen', hersteller='codex', modell=model))
+        text = a.report(one_project([issue(1), issue(3)], [pr(2), pr(4, issues=[3])], rows))
+        change = text.split('## Wechsel der Aufstellung')[1].split('##')[0]
+        self.assertIn('old -> new', change)
+        self.assertIn('1 unbekannt', change)
+
+
+class BrokenDataTest(DataCase):
+    def test_broken_event_files_are_counted_not_fatal(self):
+        self.set_up()
+        with mock.patch.object(a.daten, 'load_settings', return_value=(DATA, 'a' * 12)):
+            store = a.daten.Store(DATA, 60)
+
+            def change():
+                folder = store.clone / 'ereignisse' / 'probe' / '2026-01'
+                folder.mkdir(parents=True)
+                (folder / 'bytes.jsonl').write_bytes(b'\xff\n')
+                (folder / 'deep.jsonl').write_text('[' * 100000 + '\n', encoding='utf-8')
+
+            with a.daten.store_lock(True):
+                store.publish(change, 'kaputt')
+            self.assertEqual(a.load()['invalid'], 2)
+
+    def test_word_check_never_skips_the_projects(self):
+        self.set_up()
+        (self.tmp / 'kit').mkdir()
+        with mock.patch.dict(os.environ, FABRIK_PRIVATE_WORDS='unrelated'), \
+                mock.patch.object(a.daten, 'load_settings', return_value=(DATA, 'a' * 12)):
+            clone = a.daten.Store(DATA, 60).clone
+            shutil.rmtree(clone)
+            self.assertIn('probe', [word for _, word in a.check_words('see probe', self.tmp / 'kit')])
+            shutil.rmtree(clone)
+            with mock.patch.object(a.daten.Store, 'sync', return_value=False), \
+                    self.assertRaises(a.lib.FabrikError):
+                a.check_words('see probe', self.tmp / 'kit')
