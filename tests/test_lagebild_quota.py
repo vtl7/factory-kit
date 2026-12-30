@@ -38,6 +38,18 @@ class HaltTests(unittest.TestCase):
         self.assertEqual(quota.halts(rows, NOW)[0]['waiting'], [('konto/beispiel-shop', 18)])
         self.assertEqual(quota.halts(rows, NOW + 1000), [])
 
+    def test_partner_end_follows_the_window_that_holds(self):
+        five = {'prozent': 95, 'reset': NOW + 7200}
+        week = {'prozent': 91, 'reset': NOW + 4 * 86400}
+        row = entry(NOW - 10, five=five, week=week)
+        self.assertEqual(quota.halts([row], NOW)[0]['until'], NOW + 7200)
+        row['grund'] = 'Nutzungslimit erreicht'
+        self.assertEqual(quota.halts([row], NOW)[0]['until'], NOW + 7200)
+        row['woche'] = {'prozent': 100, 'reset': NOW + 4 * 86400}
+        self.assertEqual(quota.halts([row], NOW)[0]['until'], NOW + 4 * 86400)
+        row.update(fenster_5h={'prozent': 40, 'reset': NOW + 7200}, woche=week)
+        self.assertEqual(quota.halts([row], NOW)[0]['until'], NOW + 4 * 86400)
+
     def test_claude_week_and_unknown(self):
         week = {'prozent': 40, 'reset': NOW + 7 * 86400}
         rows = [entry(NOW - 20, 'claude', decision='gebremst', issue=None, week=week)]

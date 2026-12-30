@@ -1,10 +1,18 @@
 """GitHub-Daten für das Lagebild."""
 import json
 import re
+import subprocess
 import time
 import unicodedata
 from datetime import datetime
 import fabrik_lib as lib
+
+
+# Was beim Wortlaut schiefgehen darf, ohne dass das Projekt als nicht lesbar gilt.
+UNREADABLE = (lib.FabrikError, OSError, subprocess.SubprocessError, ValueError, TypeError, KeyError)
+# Kommentare der Skripte, erkannt wie in lib._markers am Anfang.
+MACHINE = re.compile(r'\s*<!--\s*(?:%s)\b' % '|'.join(
+    (lib.BUFFER_MARK, lib.VERDICT_MARK, lib.RESET_MARK, lib.DEEP_MARK)))
 
 
 def _list(value, name):
@@ -119,7 +127,7 @@ class Source:
                     value = self._wording(body, 'Vorschlag:')
                     if value:
                         wording['vorschlag'] = value
-            except (lib.FabrikError, ValueError, TypeError, KeyError):
+            except UNREADABLE:
                 pass
         if not {'Wartet auf dich', 'Festgefahren'} & set(labels):
             return wording
@@ -129,8 +137,7 @@ class Source:
                 body = comment.get('body') or ''
                 if not isinstance(body, str):
                     continue
-                if any(mark in body for mark in (lib.BUFFER_MARK, lib.VERDICT_MARK,
-                                                  lib.RESET_MARK, lib.DEEP_MARK)):
+                if MACHINE.match(body):
                     continue
                 record = {'body': body, 'url': comment.get('html_url'), 'author': comment.get('user'),
                           'authorAssociation': comment.get('author_association')}
@@ -141,7 +148,7 @@ class Source:
                     if value:
                         wording[key] = value
                 break
-        except (lib.FabrikError, ValueError, TypeError, KeyError):
+        except UNREADABLE:
             pass
         return wording
 

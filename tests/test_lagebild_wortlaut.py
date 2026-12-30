@@ -1,5 +1,6 @@
 """Wortlaut im Lagebild, ohne Netz."""
 import json
+import subprocess
 import sys
 import unittest
 from types import SimpleNamespace
@@ -42,6 +43,16 @@ class WordingTest(unittest.TestCase):
         comments.pop(2)
         with mock.patch.object(lib, 'run', side_effect=fake):
             self.assertEqual(Source().fetch('o/r')['issues'][0]['wording'], {'frage': 'Welche Farbe?'})
+
+    def test_timeout_and_marker_name_in_text(self):
+        source = Source()
+        item = {'number': 3}
+        with mock.patch.object(source, '_pages', side_effect=subprocess.TimeoutExpired('gh', 1)):
+            self.assertEqual(source._issue_wording('o/r', 'repos/o/r', item, ['Wartet auf dich']), {})
+        comments = [{'body': 'Frage an dich: Alt?'}, {'body': 'Der Marker fabrik-urteil fehlt.'}]
+        with mock.patch.object(source, '_pages', return_value=comments), \
+             mock.patch.object(source, '_can_write', return_value=True):
+            self.assertEqual(source._issue_wording('o/r', 'repos/o/r', item, ['Wartet auf dich']), {})
 
     def test_clean_and_permission_failure(self):
         source = Source()

@@ -55,12 +55,14 @@ def _until(row):
             return None
         percent, reset = week
         return reset if percent >= 70 else reset - 7 * 86400 * (1 - (percent - 10) / 100)
-    windows = [_window(row, name) for name in ('fenster_5h', 'woche')]
-    resets = [reset for window in windows if window is not None
-              for percent, reset in [window] if percent >= 90]
-    if resets:
-        return max(resets)
-    return windows[0][1] if windows[0] is not None else None
+    # Das Kit hält den Partner nur am 5-Stunden-Fenster. Die Woche zählt erst, wenn er selbst ein Limit
+    # gemeldet hat und sie voll ist, sonst stünde der Halt Tage zu lang da.
+    five = _window(row, 'fenster_5h')
+    five_full = five is not None and five[0] >= 90
+    if ('Nutzungslimit erreicht' in (row.get('grund') or '') and week is not None
+            and week[0] >= (99 if five_full else 90)):
+        return max(week[1], five[1]) if five_full else week[1]
+    return five[1] if five is not None else None
 
 
 def halts(entries, now):

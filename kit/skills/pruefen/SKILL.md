@@ -32,7 +32,7 @@ Sprich GitHub nur über `gh api` an, wie im Skill `bauen` beschrieben. Die Kurzb
 
 12. Bei `APPROVE` zurück zum Skill `bauen`. Nach der Zwischenprüfung folgt die nächste Scheibe, nach der Gesamtprüfung der Merge.
 13. `CHANGES`: jeden Fund beheben oder im PR begründen, warum nicht. Erst mit neuem Commit wieder prüfen.
-14. `ESCALATE`: anhalten. Die eine Frage aus dem Urteil geht an den Product Owner.
+14. `ESCALATE`: anhalten. Die eine Frage aus dem Urteil geht an den Product Owner. Schreibe sie zuletzt ins Issue, in eigener Zeile `Frage an dich: <Frage in Alltagssprache>`.
 
 ## Runden und Festgefahren
 
