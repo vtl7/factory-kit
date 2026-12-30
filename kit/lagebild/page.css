@@ -71,7 +71,8 @@ border-radius:8px;
 color:var(--ink);
 font:inherit;
 padding:8px 12px;
-cursor:pointer
+cursor:pointer;
+white-space:nowrap
 }
 button:hover{
 border-color:var(--run)

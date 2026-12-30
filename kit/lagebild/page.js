@@ -62,7 +62,7 @@ function rowView(row, needed) {
   middle.append(summary);
   const links = element('div', undefined, 'links');
   if (row.sessions.length) {
-    links.append(element('span', 'Sitzung: ' + row.sessions.map(n => n || 'ohne Namen').join(', ') + '  '));
+    links.append(element('div', 'Sitzung: ' + row.sessions.map(n => n || 'ohne Namen').join(', ')));
   }
   if (row.number !== null && row.url) links.append(link(`Issue #${row.number}`, row.url));
   if (row.pr) links.append(link(`PR #${row.pr.number}`, row.pr.url));
