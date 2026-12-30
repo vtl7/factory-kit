@@ -11,6 +11,8 @@ from unittest import mock
 
 from helpers import lib, FakeGh, RepoCase, comment_json, pr_json, verdict_comment, git, quota_json
 import review
+import sessions
+import events
 
 APPROVE = json.dumps({"urteil": "APPROVE", "kriterien": [{"nr": 1, "satz": "Der Test belegt x."}],
                       "funde": [], "frage": ""})
@@ -133,6 +135,28 @@ class ReviewCase(RepoCase):
         self.partner.write_text(
             f"name: testpartner\nbauen: 'true'\npruefen: cat > /dev/null; echo '{answer}'; exit {rc}\n"
             "kontingent: 'true'\n", encoding="utf-8")
+
+    def test_claude_review_run_with_subagent_model(self):
+        code, prompt = self.call("prompt", "--pr", "7")
+        self.assertEqual(code, 0, prompt)
+        self.assertIn("review.py pruefer --pr 7 --id", prompt)
+        review_id = prompt_id(prompt)
+        with mock.patch.dict(os.environ, {"CLAUDE_CODE_SESSION_ID": "session-1"}):
+            sessions.record({"session_id": "session-1", "agent_id": "agent-1", "model": "model-one",
+                             "tool_input": {"command": f"python3 .claude/fabrik/review.py pruefer --pr 7 --id {review_id}"}})
+            self.assertEqual(self.call("pruefer", "--pr", "7", "--id", review_id)[0], 0)
+        answer = self.tmp / "answer.json"
+        answer.write_text(signed_answer(prompt))
+        self.assertEqual(self.call("record", "--pr", "7", "--reviewer", "claude", "--file", str(answer))[0], 0)
+        entries = [e for e in self.usage() if e["hersteller"] == "claude"]
+        self.assertEqual([(e["ereignis"], e["modell"]) for e in entries],
+                         [("lauf_start", None), ("lauf_ende", "model-one")])
+        buffered = events.buffer_path(self.usage_log.parent, entries[0]["repo"])
+        buffered_entries = [json.loads(line) for line in buffered.read_text().splitlines()]
+        self.assertEqual([entry["ereignis"] for entry in buffered_entries],
+                         ["lauf_start", "lauf_ende"])
+        self.assertEqual(buffered_entries[-1]["modell"], "model-one")
+        self.assertIn("dauer_s", buffered_entries[-1])
 
     def base_limits(self, text):
         git(self.repo, "checkout", "main")
@@ -1087,6 +1111,48 @@ class RoundsTest(ReviewCase):
 
 
 class ClaudeOnlyTest(ReviewCase):
+    def test_record_without_sidecar_has_no_duration(self):
+        code, prompt = self.call("prompt", "--pr", "7")
+        self.assertEqual(code, 0, prompt)
+        (self.repo / ".git" / "fabrik" / "prompt-7.lauf").unlink()
+        answer = self.tmp / "answer.json"
+        answer.write_text(signed_answer(prompt))
+        self.assertEqual(self.call("record", "--pr", "7", "--reviewer", "claude", "--file", str(answer))[0], 0)
+        entry = self.usage()[-1]
+        buffered = events.buffer_path(self.usage_log.parent, entry["repo"])
+        self.assertNotIn("dauer_s", json.loads(buffered.read_text().splitlines()[-1]))
+
+    def test_record_succeeds_when_logging_fails(self):
+        code, prompt = self.call("prompt", "--pr", "7")
+        self.assertEqual(code, 0, prompt)
+        answer = self.tmp / "answer.json"
+        answer.write_text(signed_answer(prompt))
+        with mock.patch.object(review.usage, "log_claude", side_effect=OSError("gesperrt")), redirect_stderr(io.StringIO()):
+            code, output = self.call("record", "--pr", "7", "--reviewer", "claude", "--file", str(answer))
+        self.assertEqual(code, 0, output)
+        self.assertIn("URTEIL: APPROVE", output)
+
+    def test_main_session_pruefer_does_not_set_model(self):
+        code, prompt = self.call("prompt", "--pr", "7")
+        self.assertEqual(code, 0, prompt)
+        review_id = prompt_id(prompt)
+        with mock.patch.dict(os.environ, {"CLAUDE_CODE_SESSION_ID": "session-1"}):
+            sessions.record({"session_id": "session-1", "model": "model-one",
+                             "tool_input": {"command": f"python3 .claude/fabrik/review.py pruefer --pr 7 --id {review_id}"}})
+            self.assertEqual(self.call("pruefer", "--pr", "7", "--id", review_id)[0], 0)
+        answer = self.tmp / "answer.json"
+        answer.write_text(signed_answer(prompt))
+        self.assertEqual(self.call("record", "--pr", "7", "--reviewer", "claude", "--file", str(answer))[0], 0)
+        self.assertIsNone(self.usage()[-1]["modell"])
+
+    def test_record_without_pruefer_has_no_model(self):
+        code, prompt = self.call("prompt", "--pr", "7")
+        self.assertEqual(code, 0, prompt)
+        answer = self.tmp / "answer.json"
+        answer.write_text(signed_answer(prompt))
+        self.assertEqual(self.call("record", "--pr", "7", "--reviewer", "claude", "--file", str(answer))[0], 0)
+        self.assertIsNone(self.usage()[-1]["modell"])
+
     def test_record_label_failure_leaves_verdict_unpublished_and_retryable(self):
         code, prompt = self.call("prompt", "--pr", "7")
         self.assertEqual(code, 0, prompt)

@@ -77,7 +77,7 @@ def _call(command):
         if not match or index + 1 >= len(tokens):
             continue
         role = tokens[index + 1]
-        if role not in ({"claude", "claude-fertig"} if match.group(1) == "build" else {"pruefer"}):
+        if role not in ({"claude"} if match.group(1) == "build" else {"pruefer"}):
             continue
         args = []
         for word in tokens[index + 1:]:

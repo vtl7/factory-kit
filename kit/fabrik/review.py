@@ -44,6 +44,7 @@ import codex_guard  # noqa: E402
 import daten  # noqa: E402
 import fabrik_lib as lib  # noqa: E402
 import risk  # noqa: E402
+import sessions  # noqa: E402
 import usage  # noqa: E402
 
 EXIT = {"APPROVE": 0, "CHANGES": 10, "ESCALATE": 11}
@@ -74,6 +75,7 @@ Neue oder geänderte Einträge in known_limits.md im Diff gelten nicht als angen
 PARTNER_TIMEOUT_S = 1800
 
 PROMPT = """Du prüfst eine Änderung nur lesend. Ändere keine Dateien und führe nichts aus, was etwas verändert.
+{reviewer_instruction}
 
 Prüfe den Diff gegen das Auftragsblatt:
 - Erfüllt er die Kriterien, soweit Code und Tests das zeigen?
@@ -451,6 +453,7 @@ def build_prompt(ctx, gate_text, slice_spec=None, pending=None, review_id=None):
         raise lib.FabrikError(f"Der PR-Text ist die Prüfgrundlage und länger als {MAX_BASIS_CHARS} Zeichen. "
                               "Bitte kürzen oder ein Issue verknüpfen.")
     prompt = PROMPT.format(issue_title=truncate(issue_title, 1000), issue_body=truncate(issue_body, MAX_BASIS_CHARS),
+                         reviewer_instruction=(f"Führe zuerst genau `python3 .claude/fabrik/review.py pruefer --pr {ctx.pr} --id {review_id}` aus. Falls der Aufruf fehlschlägt, prüfe trotzdem.\n" if review_id else ""),
                          gate=truncate(gate_text.strip(), 4000),
                          id_instruction=" Übernimm die Prüf-ID unverändert in das Feld pruef_id." if review_id else "",
                          id_field=f', "pruef_id": "{review_id}"' if review_id else "",
@@ -822,6 +825,21 @@ def prompt_stamp(ctx):
     return git_dir / "fabrik" / f"prompt-{ctx.pr}.sha"
 
 
+def cmd_pruefer(root, pr, review_id, raw_argv):
+    """Ordnet dem vorbereiteten Prüflauf das Modell eines Subagenten zu."""
+    try:
+        git_dir = Path(lib.git(["rev-parse", "--absolute-git-dir"], cwd=root).strip())
+        sidecar = (git_dir / "fabrik" / f"prompt-{pr}.sha").with_suffix(".lauf")
+        data = json.loads(sidecar.read_text(encoding="utf-8"))
+        if data.get("pruef_id") == review_id:
+            data["modell"] = sessions.lookup(["review.py", *raw_argv], subagent_only=True)
+            sidecar.write_text(json.dumps(data), encoding="utf-8")
+    except Exception as exc:
+        print(f"Warnung: Prüfmodell konnte nicht gespeichert werden: {exc}", file=sys.stderr)
+    print("Prüfmodell erfasst.")
+    return 0
+
+
 def read_stamp(stamp):
     try:
         content = stamp.read_text(encoding="utf-8").rstrip("\n")
@@ -892,6 +910,13 @@ def cmd_prompt(ctx, stamp, slice_spec=None, pending=None):
         staged.unlink(missing_ok=True)
     print_claude_model(ctx.stage)
     print(prompt)
+    try:
+        stamp.with_suffix(".lauf").write_text(json.dumps({"pruef_id": review_id, "beginn": time.time(),
+                                                           "modell": None}), encoding="utf-8")
+        usage.log_claude(ctx.root, "lauf_start", "pruefen", ctx.stage, issue=ctx.issue,
+                         pr=int(ctx.pr), slice_spec=slice_spec)
+    except Exception as exc:
+        print(f"Warnung: Prüflauf konnte nicht protokolliert werden: {exc}", file=sys.stderr)
     return 0
 
 
@@ -937,6 +962,24 @@ def cmd_record(ctx, stamp, reviewer, path):
         return NO_VERDICT
     print_answer(answer)
     result = record(ctx, answer, reviewer, slice_spec, stage, sheet_hash, pending_digest)
+    if reviewer == "claude":
+        try:
+            sidecar = stamp.with_suffix(".lauf")
+            data = json.loads(sidecar.read_text(encoding="utf-8")) if sidecar.exists() else {}
+            matching = data.get("pruef_id") == review_id
+            usage.log_claude(ctx.root, "lauf_ende", "pruefen", stage, issue=ctx.issue,
+                             pr=int(ctx.pr), model=data.get("modell") if matching else None,
+                             decision="Exitcode 0", slice_spec=slice_spec,
+                             duration=round(max(0, time.time() - data["beginn"]), 1) if matching else None)
+            daten.send_quietly(ctx.root)
+            sidecar.unlink(missing_ok=True)
+        except Exception as exc:
+            print(f"Warnung: Prüflauf konnte nicht abgeschlossen werden: {exc}", file=sys.stderr)
+    else:
+        try:
+            stamp.with_suffix(".lauf").unlink(missing_ok=True)
+        except Exception as exc:
+            print(f"Warnung: Prüflauf konnte nicht bereinigt werden: {exc}", file=sys.stderr)
     stamp.unlink()
     return result
 
@@ -966,6 +1009,7 @@ def cmd_reset(root, issue, reason):
 
 
 def main(argv=None):
+    raw_argv = list(argv if argv is not None else sys.argv[1:])
     parser = argparse.ArgumentParser(description="Prüfung über Kreuz mit festem Antwortschema")
     sub = parser.add_subparsers(dest="cmd", required=True)
     for name in ("run", "prompt", "record", "status"):
@@ -982,6 +1026,9 @@ def main(argv=None):
     p = sub.add_parser("design")
     p.add_argument("--issue", type=int)
     p.add_argument("--auftrag", help="Name für die Grenze je Auftrag, wenn es kein Issue gibt")
+    p = sub.add_parser("pruefer")
+    p.add_argument("--pr", type=int, required=True)
+    p.add_argument("--id", required=True)
     p = sub.add_parser("frei")
     p.add_argument("--auftrag", required=True, help="Name, unter dem Runden und Verbrauch zählen")
     p.add_argument("--tief", action="store_true")
@@ -995,6 +1042,8 @@ def main(argv=None):
             parser.error("Bei einer Zwischenprüfung mit --pending die noch geplante Arbeit angeben.")
     try:
         root = lib.repo_root()
+        if args.cmd == "pruefer":
+            return cmd_pruefer(root, args.pr, args.id, raw_argv)
         if args.cmd == "design":
             with daten.sending(root), usage.review_slot():
                 return cmd_design(root, args.issue, args.auftrag)
