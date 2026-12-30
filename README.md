@@ -80,9 +80,11 @@ Danach trägt `fabrik init` jedes Projekt dort ein, und Bau und Prüfung senden 
 ~/factory-kit/bin/fabrik lagebild
 ```
 
-Zeigt über alle eingetragenen Projekte, wo du gebraucht wirst und was läuft. Der Befehl startet bei Bedarf einen kleinen Server auf `127.0.0.1` und öffnet die Seite, `--nicht-oeffnen` gibt nur die Adresse aus. War 30 Minuten lang keine Seite offen, beendet sich der Server. Die Seite zeigt nur an und ändert nichts. Ein Daten-Repo braucht sie nicht.
+Zeigt über alle eingetragenen Projekte, wo du gebraucht wirst und was läuft. Der Befehl startet bei Bedarf einen kleinen Server auf `127.0.0.1` und öffnet die Seite, `--nicht-oeffnen` gibt nur die Adresse aus. War 30 Minuten lang keine Seite offen, beendet sich der Server. Die Seite zeigt nur an und führt hin: Sie ändert nichts an Projekten oder bei GitHub. Ein Daten-Repo braucht sie nicht.
 
-Welche Projekte erscheinen, steht in `~/.config/fabrik/projekte.json`. `fabrik init` trägt jedes Projekt ein, Einträge eines Daten-Repos werden einmal übernommen. Wer ein Projekt nicht mehr sehen will, löscht dort seinen Eintrag. Port, Takte und Schwellen lassen sich in `~/.config/fabrik/lagebild.yml` ändern (`port`, `sitzungen_s`, `github_s`, `sitzungen_alt_s`, `github_alt_s`, `github_verfall_s`, `offen_s`, `leerlauf_min`, `abfrage_s`, `zeitlimit_s`).
+Ein Klick auf eine Zeile öffnet die Sitzung, die wartet oder baut. Braucht ein Auftrag eine Entscheidung, ohne dass eine Sitzung wartet, öffnet sich der Leitstand des Projekts, und ein passender Satz liegt in der Zwischenablage. Abgeschickt wird immer von dir. Ist keine Sitzung auf diesem Rechner, führt der Klick zu PR oder Issue. Eine Sitzung, die im Terminal oder im Hintergrund läuft, wird nicht geöffnet, die Seite nennt ihren Namen. „Nachsehen“ sammelt, was vielleicht hängt. Die Links in die Claude-App sind nicht dokumentiert und nur auf dem Mac ausprobiert. Wer im Projekt woran arbeitet, merken sich die Kit-Skripte erst nach dem nächsten `fabrik init`.
+
+Welche Projekte erscheinen, steht in `~/.config/fabrik/projekte.json`. `fabrik init` trägt jedes Projekt ein, Einträge eines Daten-Repos werden einmal übernommen. Wer ein Projekt nicht mehr sehen will, löscht dort seinen Eintrag. Port, Takte und Schwellen lassen sich in `~/.config/fabrik/lagebild.yml` ändern (`port`, `sitzungen_s`, `github_s`, `sitzungen_alt_s`, `github_alt_s`, `github_verfall_s`, `offen_s`, `leerlauf_min`, `nachsehen_s`, `abfrage_s`, `zeitlimit_s`).
 
 ## Versionen
 

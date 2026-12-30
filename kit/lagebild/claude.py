@@ -1,10 +1,33 @@
 """Adapter für Claude-Code-Sitzungen."""
 import json
+import os
 import re
 import subprocess
 from pathlib import Path
 import fabrik_lib as lib
-from . import projects
+from . import links, projects
+
+
+def _openable(item):
+    """Nein, solange die Sitzung im Terminal oder im Hintergrund läuft: Zwei Prozesse schrieben sonst mit."""
+    pid = item.get('pid')
+    if type(pid) is not int or pid <= 0:
+        return True
+    if item.get('kind') == 'background':
+        return False
+    try:
+        code, out, _ = lib.run(['ps', '-o', 'tty=', '-p', str(pid)], timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return code == 0 and out.strip() in ('', '?', '??')
+
+
+def exists(session):
+    """Liegt der Verlauf dieser Sitzung auf diesem Rechner? Er wird nie gelesen."""
+    if not isinstance(session, str) or not links.SESSION.fullmatch(session):
+        return False
+    base = Path(os.environ.get('CLAUDE_CONFIG_DIR') or Path.home() / '.claude')
+    return any(base.glob('projects/*/' + session + '.jsonl'))
 
 
 def sessions(timeout):
@@ -34,11 +57,16 @@ def sessions(timeout):
         else:
             state = 'unbekannt'
         result.append({'agent': 'claude-code', 'session': item.get('sessionId') or item.get('id') or '',
-                       'name': item.get('name') or '', 'folder': item['cwd'], 'state': state})
+                       'name': item.get('name') or '', 'folder': item['cwd'], 'state': state,
+                       'open': _openable(item), 'running': type(item.get('pid')) is int})
     return result
 
 
-def locate(sessions, known_repos):
+def locate(sessions, known_repos, assignments=()):
+    """Projekt je Sitzung aus ihrem Ordner. Auftrag aus der Zuordnung, ohne sie aus dem Branch."""
+    newest = {}
+    for entry in sorted(assignments, key=lambda x: x['zeit']):
+        newest[(entry['sitzung'], entry['projekt'].lower())] = entry
     known = {x['repo'].lower(): x['repo'] for x in known_repos}
     cache = {}
     result = []
@@ -53,5 +81,6 @@ def locate(sessions, known_repos):
             cache[folder] = (known.get((repo or '').lower()), int(match[1]) if match else None)
         repo, issue = cache[folder]
         if repo:
-            result.append({**session, 'repo': repo, 'issue': issue})
+            entry = newest.get((session.get('session'), repo.lower()))
+            result.append({**session, 'repo': repo, 'issue': entry['auftrag'] if entry else issue})
     return result

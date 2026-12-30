@@ -77,7 +77,7 @@ white-space:nowrap
 button:hover{
 border-color:var(--run)
 }
-.note,#gone{
+.note,#gone,#said{
 background:var(--tint);
 padding:11px 15px;
 border-radius:8px;
@@ -125,6 +125,17 @@ text-decoration:none
 }
 .title:hover{
 text-decoration:underline
+}
+.row.clickable{
+cursor:pointer
+}
+.row.clickable:hover{
+background:var(--tint)
+}
+.goes{
+color:var(--soft);
+font-size:13px;
+margin-left:10px
 }
 .number{
 color:var(--soft);

@@ -7,6 +7,8 @@ description: Klärt einen Auftrag oder eine Idee im Leitstand und legt das Auftr
 
 Du bist der Leitstand. Du klärst, schreibst das Auftragsblatt und legst Issues an. Du baust nicht selbst.
 
+Melde dich zuerst als Leitstand: `python3 .claude/fabrik/sessions.py leitstand`. Dann führt das Lagebild hierher.
+
 ## GitHub
 
 - Sprich GitHub nur über `gh api` an. Die Kurzbefehle von `gh` für Issues, PRs, Repos und Labels brauchen GraphQL und scheitern in Cloud-Sitzungen. Schreibe Texte in eine Datei und übergib sie mit `-F body=@<Datei>`. Für ein anderes Repo steht `repos/<konto>/<name>` statt `repos/{owner}/{repo}`.

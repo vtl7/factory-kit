@@ -5,9 +5,9 @@ import os
 import re
 import tempfile
 from pathlib import Path
-from urllib.parse import urlparse
 import fabrik_lib as lib
 import daten
+from sessions import repo_of_folder, repo_of_url  # noqa: F401  eine Regel mit den Kit-Skripten
 
 
 def _path():
@@ -52,33 +52,6 @@ def _edit(change):
 
 def load():
     return _read()['projekte']
-
-
-def repo_of_url(url, host_args=()):
-    if not isinstance(url, str):
-        return None
-    if re.match(r'^[^/@:]+@[^/:]+:', url):
-        host, path = url.split('@', 1)[1].split(':', 1)
-    else:
-        parsed = urlparse(url)
-        if parsed.scheme not in ('http', 'https', 'ssh', 'git') or not parsed.hostname:
-            return None
-        host, path = parsed.hostname, parsed.path.lstrip('/')
-    parts = path.removesuffix('.git').strip('/').split('/')
-    if len(parts) != 2 or not all(re.fullmatch(r'[\w.-]+', p) for p in parts):
-        return None
-    selected = host_args[host_args.index('--hostname') + 1] if '--hostname' in host_args else host
-    prefix = '' if host.lower() in ('github.com', 'www.github.com', 'ssh.github.com') else selected.lower() + '/'
-    return prefix + '/'.join(parts)
-
-
-def repo_of_folder(folder):
-    code, out, _ = lib.run(['git', '-C', str(folder), 'remote', 'get-url', 'origin'])
-    if code != 0:
-        return None
-    host_args = lib.own_host(folder)
-    repo = repo_of_url(out.strip(), host_args)
-    return '/'.join(repo.split('/')[-2:]) if repo and not host_args else repo
 
 
 def register(folder):

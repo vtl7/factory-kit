@@ -1,6 +1,6 @@
 # Datensammlung, Lagebild und Auswertung – Konzept
 
-Stand 30. Dezember 2026. Das Konzept ist abgeschlossen, gebaut sind davon die Scheiben 1 bis 4, 6 und 8. Jede weitere [Scheibe](#scheiben) braucht vor dem Bau ein Auftragsblatt. Bei Widerspruch gilt [`KONZEPT.md`](../KONZEPT.md).
+Stand 30. Dezember 2026. Das Konzept ist abgeschlossen, gebaut sind davon die Scheiben 1 bis 6 und 8. Jede weitere [Scheibe](#scheiben) braucht vor dem Bau ein Auftragsblatt. Bei Widerspruch gilt [`KONZEPT.md`](../KONZEPT.md).
 
 ## Ziel
 
@@ -358,12 +358,17 @@ Gebaut:
 1. **Ereignisformat und Puffer:** Prüfer für das Format, `usage.py` schreibt in den Puffer, das bestehende `usage.jsonl` wird übernommen.
 2. **Daten-Repo:** `einrichten`, `senden`, `status`, Eintrag durch `fabrik init`, Sperre bei öffentlichem Repo.
 3. **GitHub-Abzüge:** `sammeln` für Urteile, Issues, PRs, Reverts, Eingriffe und die Puffer-Kommentare aus Cloud-Sitzungen.
-4. **Lagebild: sehen.** `fabrik lagebild` mit Server, laufender Aktualisierung und allen Zuständen bei Alter und Ausfall. Lokale Projektliste, Adapter für Claude Code, Zuordnung über den Branch-Namen. Gruppen „Gebraucht“ und „Läuft“, mit Schritt, Name der Sitzung und Links zu GitHub. Ruht eine Sitzung oder fehlt sie, steht das bis Scheibe 5 in ihrer Zeile unter „Läuft“. Der Code liegt unter `kit/lagebild/` und wird nicht in Projekte kopiert. Agent und Modell zeigt die Zeile erst mit Scheibe 5, die sie mitschreibt. Zeiten und Port stehen in `~/.config/fabrik/lagebild.yml`, die Projektliste in `~/.config/fabrik/projekte.json`.
+4. **Lagebild: sehen.** `fabrik lagebild` mit Server, laufender Aktualisierung und allen Zuständen bei Alter und Ausfall. Lokale Projektliste, Adapter für Claude Code, Zuordnung über den Branch-Namen. Gruppen „Gebraucht“ und „Läuft“, mit Schritt, Name der Sitzung und Links zu GitHub. Ruht eine Sitzung oder fehlt sie, steht das bis Scheibe 5 in ihrer Zeile unter „Läuft“. Der Code liegt unter `kit/lagebild/` und wird nicht in Projekte kopiert. Zeiten und Port stehen in `~/.config/fabrik/lagebild.yml`, die Projektliste in `~/.config/fabrik/projekte.json`.
+5. **Lagebild: hinführen.** Die Arbeitsskripte schreiben Zuordnung, Scheibe, Agent, Modell und Leitstand mit, neben den Modell-Dateien unter `~/.fabrik/sitzungen/`. Der Klick öffnet Sitzung oder Leitstand. Dazu die Gruppe „Nachsehen“. Festlegungen, die der Bau getroffen hat:
+   - **Mitschreiben:** `build.py`, `review.py`, `gate.py` und `ci.py`. `labels.py`, `risk.py`, `build.py budget` und `review.py design` nicht: Sie laufen auch im Leitstand, und der soll nicht als Bau-Sitzung gelten.
+   - **Leitstand:** Der Skill `auftrag` ruft als Erstes `sessions.py leitstand` auf. Geraten wird er nicht.
+   - **Zwischenablage:** Den Satz kopiert der Server, nicht die Seite, auch vor einer neuen Sitzung.
+   - **Terminal und Hintergrund:** Eine laufende Sitzung mit eigenem Terminal oder im Hintergrund wird nicht geöffnet, damit nicht zwei Prozesse denselben Verlauf schreiben.
+   - **Beendete Sitzung:** Liegt ihr Verlauf noch auf dem Rechner, öffnet der Klick sie weiterhin.
 6. **Fehlende Daten:** Modell von Claude, Beginn des Baus und verlässliche Größe.
 
-Noch zu bauen. Jede Scheibe nützt für sich:
+Noch zu bauen:
 
-5. **Lagebild: hinführen.** Die Kit-Skripte schreiben Zuordnung, Scheibe, Agent, Modell und Leitstand mit. Der Klick öffnet Sitzung oder Leitstand. Dazu die Gruppe „Nachsehen“. Mit dieser Scheibe wird in `KONZEPT.md` der Satz „Nur dort schreibt der Product Owner“ geändert, sinngemäß: Aufträge gibt er im Leitstand, Rückfragen beantwortet er in der Sitzung, die sie stellt.
 7. **Lagebild: vorausschauen.** „Als Nächstes“, „Liegt lange“, Halt am Kontingent und die Frage an den Product Owner im Wortlaut, mit der festen Zeile in Abnahme-Kommentar und Vorfall-Issue.
 8. **Auswertung,** gebaut: `fabrik auswertung` mit Kennzahlen, Unsicherheit und auffälligen Aufträgen, der Skill dazu, die Einträge im Daten-Repo und die Prüfung gegen die Wortliste. Die Zeile „Auswertung lohnt sich“ im Lagebild kommt mit Scheibe 7, die Zählung dafür ist da.
 
@@ -371,14 +376,15 @@ Die Scheiben 5 und 6 ändern Skripte in den Projekten und wirken dort erst nach 
 
 ### Vor dem Bau zu prüfen
 
-Ein kurzer Versuch mit eigenen Testsitzungen, bevor das Auftragsblatt bestätigt wird:
+Ein kurzer Versuch mit eigenen Testsitzungen, bevor das Auftragsblatt bestätigt wird. Für Scheibe 5:
 
-| Scheibe | Offen |
+| Frage | Ergebnis |
 | --- | --- |
-| 5 | Öffnet `claude://resume` die Sitzung auch über den Klick auf der Seite? Geprüft ist dieser Link bisher nur direkt über macOS |
-| 5 | Klappen Kopieren und Öffnen mit demselben Klick, und steht der Satz in der neuen Sitzung wirklich schon im Eingabefeld? |
-| 5 | Was passiert beim Klick auf eine laufende Sitzung aus dem Terminal? |
-| 5 | Woran erkennt ein Kit-Skript sicher, dass es im Leitstand läuft? |
+| Öffnet `claude://resume` die Sitzung auch über den Klick auf der Seite? | Der Klick kommt beim Server an, und der ruft denselben Befehl auf, mit dem der Link schon über macOS geprüft ist. Am Stück von der Seite bis in die App ist es **offen** |
+| Klappen Kopieren und Öffnen mit demselben Klick? | Stellt sich nicht mehr: Kopiert und geöffnet wird vom Server |
+| Steht der Satz in der neuen Sitzung schon im Eingabefeld? | **Offen.** Er liegt deshalb immer auch in der Zwischenablage |
+| Was passiert beim Klick auf eine laufende Sitzung aus dem Terminal? | **Offen.** Laut [Doku](https://code.claude.com/docs/en/sessions) schreiben zwei Prozesse sonst in denselben Verlauf, deshalb wird sie nicht geöffnet |
+| Woran erkennt ein Kit-Skript sicher, dass es im Leitstand läuft? | Gar nicht von selbst. Der Skill `auftrag` meldet ihn ausdrücklich |
 
 Vor Scheibe 4 geprüft, mit eigenen Testsitzungen und einer Attrappe statt des Modells:
 

@@ -20,6 +20,8 @@ TEST_HOME = tempfile.TemporaryDirectory(prefix='lagebild-test-')
 ENV_PATCH = mock.patch.dict(os.environ, {
     'FABRIK_LAGEBILD_FILE': str(Path(TEST_HOME.name) / 'lagebild.yml'),
     'FABRIK_PROJECTS_FILE': str(Path(TEST_HOME.name) / 'projekte.json'),
+    'FABRIK_USAGE_LOG': str(Path(TEST_HOME.name) / 'usage.jsonl'),  # nie die echten Zuordnungen
+    'CLAUDE_CONFIG_DIR': str(Path(TEST_HOME.name) / 'claude'),
 })
 
 

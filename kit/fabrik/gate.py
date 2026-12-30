@@ -27,6 +27,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import fabrik_lib as lib  # noqa: E402
 import risk  # noqa: E402
+import sessions  # noqa: E402
 
 TAIL_LINES = 60
 SLICE_WARN_LINES = 150
@@ -180,6 +181,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         root = lib.repo_root()
+        sessions.note(root)
         base = args.base or f"origin/{lib.load_config(root)['main_branch']}"
         result = run_gate(root, base, args.slice_base, args.behavior_change, args.setup)
     except lib.FabrikError as exc:
