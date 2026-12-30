@@ -1,6 +1,8 @@
 import io
 import json
 import os
+import shutil
+import subprocess
 import sys
 import unittest
 from pathlib import Path
@@ -310,52 +312,40 @@ class SessionSubprocessTest(RepoCase):
                         "model": "claude-sonnet-4", "tool_input": {"command": "python3 fabrik/build.py claude --issue 3"}}
 
     def run_script(self, scripts, payload=None):
-        import subprocess
         return subprocess.run([sys.executable, str(scripts / "stage_hook.py")],
                               input=json.dumps(payload or self.payload), text=True,
                               capture_output=True, env=self.env, cwd=self.base, timeout=3)
 
-    def test_pass_and_storage_failures_keep_output(self):
-        import shutil
-        import fcntl
-        scripts = Path(hook.__file__).parent
-        baseline = self.run_script(scripts)
-        self.assertEqual((baseline.stdout, baseline.stderr, baseline.returncode), ("", "", 0))
-        folder = self.base / "sitzungen"
-        path = folder / "session-1.json"
-        self.assertEqual(json.loads(path.read_text())["agenten"]["haupt"]["modell"], "claude-sonnet-4")
-        path.write_text("broken")
+    def check_quiet(self, scripts):
         result = self.run_script(scripts)
         self.assertEqual((result.stdout, result.stderr, result.returncode), ("", "", 0))
-        self.assertEqual(json.loads(path.read_text())["agenten"]["haupt"]["modell"], "claude-sonnet-4")
+
+    def test_pass_and_storage_failures_keep_output(self):
+        scripts = Path(hook.__file__).parent
+        self.check_quiet(scripts)
+        folder = self.base / "sitzungen" / "session-1"
+        path = folder / "haupt.json"
+        self.assertEqual(json.loads(path.read_text())["modell"], "claude-sonnet-4")
+        path.write_text("broken")
+        self.check_quiet(scripts)
+        self.assertEqual(json.loads(path.read_text())["modell"], "claude-sonnet-4")
         path.unlink()
         path.mkdir()
-        result = self.run_script(scripts)
-        self.assertEqual((result.stdout, result.stderr, result.returncode), ("", "", 0))
+        self.check_quiet(scripts)
         path.rmdir()
         os.mkfifo(path)
-        result = self.run_script(scripts)
-        self.assertEqual((result.stdout, result.stderr, result.returncode), ("", "", 0))
-        path.unlink()
-        lock = folder / "session-1.lock"
-        with lock.open("w") as stream:
-            fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            result = self.run_script(scripts)
-            self.assertEqual((result.stdout, result.stderr, result.returncode), ("", "", 0))
-        shutil.rmtree(folder)
-        folder.write_text("not a directory")
-        result = self.run_script(scripts)
-        self.assertEqual((result.stdout, result.stderr, result.returncode), ("", "", 0))
-        folder.unlink()
-        folder.mkdir(mode=0o500)
-        result = self.run_script(scripts)
-        self.assertEqual((result.stdout, result.stderr, result.returncode), ("", "", 0))
+        self.check_quiet(scripts)
+        shutil.rmtree(folder.parent)
+        folder.parent.write_text("not a directory")
+        self.check_quiet(scripts)
+        folder.parent.unlink()
+        folder.parent.mkdir(mode=0o500)
+        self.check_quiet(scripts)
         copy = self.base / "copy"
         copy.mkdir()
         for name in ("stage_hook.py", "fabrik_lib.py", "risk.py"):
             shutil.copyfile(scripts / name, copy / name)
-        result = self.run_script(copy)
-        self.assertEqual((result.stdout, result.stderr, result.returncode), ("", "", 0))
+        self.check_quiet(copy)
 
     def test_deny_output_unchanged(self):
         self.payload["cwd"] = str(self.repo)

@@ -21,61 +21,83 @@ class SessionsTest(unittest.TestCase):
                                           "CLAUDE_CODE_SESSION_ID": "session-1"})
         patch.start()
         self.addCleanup(patch.stop)
-        self.path = self.log.parent / "sitzungen" / "session-1.json"
+        self.folder = self.log.parent / "sitzungen" / "session-1"
 
-    def record(self, **kw):
-        sessions.record({"session_id": "session-1", "tool_input": {"command": "echo ok"}, **kw})
+    def hook(self, command="echo ok", model="one", agent=None):
+        data = {"session_id": "session-1", "tool_input": {"command": command}}
+        data.update({key: value for key, value in (("model", model), ("agent_id", agent)) if value})
+        sessions.record(data)
+
+    def stored(self):
+        return "".join(path.read_text() for path in self.folder.rglob("*.json") if path.is_file())
+
+    BUILD = "python3 .claude/fabrik/build.py claude --issue 3 --slice 1/2"
+    CALL = ["build.py", "claude", "--issue", "3", "--slice", "1/2"]
 
     def test_record_and_lookup(self):
-        self.record(model="claude-sonnet-4", tool_input={"command": "python3 .claude/fabrik/build.py claude --issue 3 && echo secret"})
-        data = json.loads(self.path.read_text())
-        self.assertEqual(data["agenten"]["haupt"]["aufruf"], "build.py claude --issue 3")
-        self.assertEqual(sessions.lookup(["build.py", "claude", "--issue", "3"]), "claude-sonnet-4")
-        self.assertNotIn("secret", self.path.read_text())
-        self.record(model="claude-opus-4")
-        self.assertEqual(json.loads(self.path.read_text())["agenten"]["haupt"]["aufruf"], "build.py claude --issue 3")
-        self.record()
-        self.assertIsNone(sessions.lookup(["build.py", "claude", "--issue", "3"]))
+        self.hook(self.BUILD + " 2>&1")
+        self.assertEqual(sessions.lookup(self.CALL), "one")
+        self.hook("echo other", model="two")  # ein späterer Befehl ändert den gemerkten Aufruf nicht
+        self.assertEqual(sessions.lookup(self.CALL), "one")
+        self.assertEqual(json.loads((self.folder / "haupt.json").read_text())["modell"], "two")
 
-    def test_subagent_conflict_and_age(self):
-        for agent, model in ((None, "one"), ("agent-2", "two")):
-            sessions.record({"session_id": "session-1", "agent_id": agent, "model": model,
-                             "tool_input": {"command": "python3 fabrik/review.py pruefer --pr 4"}})
-        call = ["review.py", "pruefer", "--pr", "4"]
-        self.assertIsNone(sessions.lookup(call))
+    def test_only_the_exact_command_counts_and_no_text_is_stored(self):
+        for command in (self.BUILD + " # Notiz\necho geheim /pfad/x", self.BUILD + " &> /pfad/geheim.log",
+                        "echo siehe .claude/fabrik/build.py claude ist geheim", self.BUILD + " --token geheim",
+                        "cat > auftrag <<EOF\n" + self.BUILD + "\ngeheim\nEOF",
+                        "python3 .claude/fabrik/build.py claude --issue $N --slice 1/2",
+                        self.BUILD + " | tail -1"):
+            with self.subTest(command=command):
+                self.hook(command)
+                self.assertIsNone(sessions.lookup(self.CALL))
+                self.assertNotIn("geheim", self.stored())
+
+    def test_an_unreadable_call_never_borrows_another_agents_model(self):
+        self.hook("cat > auftrag <<EOF\n" + self.BUILD + "\nEOF", model="haupt-modell")
+        self.hook(self.BUILD + " > out.log", model="sub-modell", agent="agent-2")
+        self.assertIsNone(sessions.lookup(self.CALL))
+        self.hook(self.BUILD, model="sub-modell", agent="agent-2")
+        self.assertEqual(sessions.lookup(self.CALL), "sub-modell")
+
+    def test_the_latest_caller_wins_unless_it_was_parallel(self):
+        self.hook(self.BUILD, model="one", agent="agent-1")
+        self.hook(self.BUILD, model="two")
+        self.assertIsNone(sessions.lookup(self.CALL))
+        path = self.folder / "agent-1.build.json"
+        entry = json.loads(path.read_text())
+        entry["zeit"] -= 120
+        path.write_text(json.dumps(entry))
+        self.assertEqual(sessions.lookup(self.CALL), "two")
+        self.hook(self.BUILD, model=None)  # der Jüngste nennt kein Modell
+        self.assertIsNone(sessions.lookup(self.CALL))
+
+    def test_review_call_from_subagent_and_age(self):
+        review_id = "0123456789ab-1/2-89abcdef"
+        command = f"python3 .claude/fabrik/review.py pruefer --pr 4 --id {review_id}"
+        call = ["review.py", "pruefer", "--pr", "4", "--id", review_id]
+        self.hook(command)
+        self.assertIsNone(sessions.lookup(call, subagent_only=True))
+        self.hook(command, model="two", agent="agent-2")
         self.assertEqual(sessions.lookup(call, subagent_only=True), "two")
-        data = json.loads(self.path.read_text())
-        data["agenten"]["agent-2"]["zeit"] = time.time() - 601
-        self.path.write_text(json.dumps(data))
+        path = self.folder / "agent-2.review.json"
+        entry = json.loads(path.read_text())
+        entry["zeit"] = time.time() - 601
+        path.write_text(json.dumps(entry))
         self.assertIsNone(sessions.lookup(call, subagent_only=True))
 
-    def test_invalid_inputs_and_commands(self):
+    def test_invalid_input_writes_nothing(self):
         sessions.record({"session_id": "../bad", "model": "one"})
-        self.assertFalse(self.path.exists())
-        self.record(model="bad model", tool_input={"command": "python3 fabrik/build.py claude"})
-        self.assertFalse(self.path.exists())
-        self.record(model="one", tool_input={"command": "python3 fabrik/build.py other --token secret"})
-        self.assertNotIn("aufruf", json.loads(self.path.read_text())["agenten"]["haupt"])
-        self.assertIsNone(sessions.lookup(["build.py", "claude"]))
+        sessions.record({"session_id": "session-1", "agent_id": "../x", "model": "one"})
+        self.hook(model="bad model")
+        self.hook(model=None)
+        self.assertFalse(self.folder.parent.exists())
 
-    def test_newline_ends_the_call(self):
-        self.record(model="one", tool_input={"command": "python3 .claude/fabrik/build.py claude --issue 3\necho secret"})
-        self.assertEqual(sessions.lookup(["build.py", "claude", "--issue", "3"]), "one")
-        self.assertNotIn("secret", self.path.read_text())
-
-    def test_without_model_nothing_is_written(self):
-        self.record()
-        self.assertFalse(self.path.parent.exists())
-
-    def test_corrupt_and_nonregular_file(self):
-        self.path.parent.mkdir()
-        self.path.write_text("broken")
-        self.record(model="one")
-        self.assertEqual(json.loads(self.path.read_text())["agenten"]["haupt"]["modell"], "one")
-        self.path.unlink()
-        self.path.mkdir()
-        self.record(model="two")
-        self.assertIsNone(sessions.lookup(["build.py", "claude"]))
+    def test_broken_and_nonregular_files(self):
+        self.folder.mkdir(parents=True)
+        (self.folder / "agent-9.build.json").write_text("broken")
+        os.mkfifo(self.folder / "agent-8.build.json")
+        self.hook(self.BUILD)
+        self.assertEqual(sessions.lookup(self.CALL), "one")
 
 
 if __name__ == "__main__":

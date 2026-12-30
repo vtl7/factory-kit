@@ -832,7 +832,8 @@ def cmd_pruefer(root, pr, review_id, raw_argv):
         sidecar = (git_dir / "fabrik" / f"prompt-{pr}.sha").with_suffix(".lauf")
         data = json.loads(sidecar.read_text(encoding="utf-8"))
         if data.get("pruef_id") == review_id:
-            data["modell"] = sessions.lookup(["review.py", *raw_argv], subagent_only=True)
+            # Ein späterer Aufruf ohne Fund löscht kein schon gemerktes Modell.
+            data["modell"] = sessions.lookup(["review.py", *raw_argv], subagent_only=True) or data.get("modell")
             sidecar.write_text(json.dumps(data), encoding="utf-8")
     except Exception as exc:
         print(f"Warnung: Prüfmodell konnte nicht gespeichert werden: {exc}", file=sys.stderr)
@@ -962,6 +963,7 @@ def cmd_record(ctx, stamp, reviewer, path):
         return NO_VERDICT
     print_answer(answer)
     result = record(ctx, answer, reviewer, slice_spec, stage, sheet_hash, pending_digest)
+    stamp.unlink()  # gleich nach dem Urteil: Ein Abbruch danach darf es nicht doppelt eintragen.
     if reviewer == "claude":
         try:
             sidecar = stamp.with_suffix(".lauf")
@@ -971,7 +973,6 @@ def cmd_record(ctx, stamp, reviewer, path):
                              pr=int(ctx.pr), model=data.get("modell") if matching else None,
                              decision="Exitcode 0", slice_spec=slice_spec,
                              duration=round(max(0, time.time() - data["beginn"]), 1) if matching else None)
-            daten.send_quietly(ctx.root)
             sidecar.unlink(missing_ok=True)
         except Exception as exc:
             print(f"Warnung: Prüflauf konnte nicht abgeschlossen werden: {exc}", file=sys.stderr)
@@ -980,7 +981,6 @@ def cmd_record(ctx, stamp, reviewer, path):
             stamp.with_suffix(".lauf").unlink(missing_ok=True)
         except Exception as exc:
             print(f"Warnung: Prüflauf konnte nicht bereinigt werden: {exc}", file=sys.stderr)
-    stamp.unlink()
     return result
 
 
@@ -1063,7 +1063,9 @@ def main(argv=None):
             with locked_stamp(ctx) as stamp:
                 if args.cmd == "prompt":
                     return cmd_prompt(ctx, stamp, args.slice_spec, args.pending)
-                return cmd_record(ctx, stamp, args.reviewer, args.file)
+                code = cmd_record(ctx, stamp, args.reviewer, args.file)
+            daten.send_quietly(root)  # erst nach der Sperre, das Senden kann dauern
+            return code
         return cmd_status(ctx)
     except (lib.FabrikError, OSError, subprocess.TimeoutExpired) as exc:
         print(f"Prüfung: {exc}")

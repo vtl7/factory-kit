@@ -286,7 +286,7 @@ def main():
                 "hookEventName": "PreToolUse",
                 "permissionDecision": decision,
                 "permissionDecisionReason": reason,
-            }}, ensure_ascii=False))
+            }}, ensure_ascii=False), flush=True)  # erst die Sperre, dann das Mitschreiben
     try:
         import sessions
         sessions.record(data)
