@@ -14,9 +14,10 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from lagebild import claude, github, links, model, projects, settings
+from lagebild import claude, github, links, model, projects, quota, settings
 import fabrik_lib as lib
 import sessions as records
+import usage
 
 CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
        "img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
@@ -31,7 +32,7 @@ def version():
 class State:
     def __init__(self, config, clock=None, monotonic=None, projects_load=None,
                  sessions_collect=None, github_collect=None, records_load=None, exists=None,
-                 cleanup=None, desktop=None):
+                 cleanup=None, desktop=None, usage_load=None):
         self.config = config
         self.clock = clock or time.time
         self.monotonic = monotonic or time.monotonic
@@ -40,11 +41,12 @@ class State:
         self.source = github.Source(config.zeitlimit_s)
         self.github_collect = github_collect or self.source.fetch
         self.records_load = records_load or records.records
+        self.usage_load = usage_load or quota.read
         self.exists = exists or claude.exists
         self.cleanup = cleanup or records.cleanup
         self.desktop = desktop or links.Desktop()
         self.secret = secrets.token_bytes(32)
-        self.records, self.leads, self.kept, self.live = [], {}, set(), {}
+        self.records, self.leads, self.kept, self.live, self.usage = [], {}, set(), {}, []
         self.was_open = {}  # je Projekt die offenen Aufträge der letzten Antwort
         self.lock = threading.RLock()
         self.sessions = {'at': None, 'data': [], 'error': None}
@@ -118,6 +120,13 @@ class State:
     def _get_sessions(self):
         try:
             self._read_records()
+            try:
+                found = self.usage_load(usage.log_path())
+                current_usage = quota.halts(found, self.clock())
+            except Exception:
+                current_usage = []
+            with self.lock:
+                self.usage = current_usage
             data = self.sessions_collect()
             with self.lock:
                 self.sessions = {'at': self.clock(), 'data': data, 'error': None}
@@ -165,7 +174,8 @@ class State:
                     'sessions': {'at': self.sessions['at'], 'data': list(self.sessions['data']),
                                  'error': self.sessions['error']},
                     'github': {key: dict(value) for key, value in self.github.items()},
-                    'records': list(self.records), 'leads': dict(self.leads), 'kept': set(self.kept), 'live': dict(self.live)}
+                    'records': list(self.records), 'leads': dict(self.leads), 'kept': set(self.kept),
+                    'live': dict(self.live), 'usage': list(self.usage)}
 
     def _build(self):
         """Anzeige für die Seite und getrennt davon die Ziele je Kennung. Ziele verlassen den Server nie."""

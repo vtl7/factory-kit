@@ -129,16 +129,50 @@ def _look(issue, local, record, live, moved, settings, now):
     return None
 
 
+def _quota_notes(snapshot, settings, now):
+    notes = []
+    projects = {'/'.join(repo.lower().split('/')[-2:]): repo for repo in snapshot['projects']}
+    for halt in sorted(snapshot.get('usage', ()), key=lambda row: AGENTS.get(row['service'], row['service'])):
+        if halt['until'] <= now:
+            continue
+        jobs = []
+        for repo, number in halt['waiting']:
+            key = '/'.join(repo.lower().split('/')[-2:])
+            project = projects.get(key)
+            if project is None:
+                continue
+            source = snapshot['github'].get(project, {})
+            at, data = source.get('at'), source.get('data')
+            if (at is not None and now - at <= settings.github_verfall_s and data is not None and
+                    number not in {issue['number'] for issue in data['issues']}):
+                continue
+            jobs.append((project.split('/')[-1], number))
+        jobs.sort(key=lambda job: (job[0].lower(), job[1]))
+        named = []
+        for project, number in jobs:
+            if named and named[-1][0] == project:
+                named[-1][1].append(number)
+            else:
+                named.append((project, [number]))
+        waiting = '; '.join(project + ' ' + ', '.join('#%s' % number for number in numbers)
+                            for project, numbers in named)
+        note = '%s pausiert bis %s (Stand %s).' % (
+            AGENTS.get(halt['service'], halt['service']), _clock(halt['until'], now), _clock(halt['at'], now))
+        notes.append(note + (' Es warten: ' + waiting + '.' if waiting else ''))
+    return notes
+
+
 def build(snapshot, settings, now):
     projects = snapshot['projects']
     broken = bool(snapshot.get('projects_error'))
     hint = 'Die Projektliste ~/.config/fabrik/projekte.json ist nicht lesbar.'
     if broken and not projects:
         return {'stand': now, 'headline': 'Nicht alles lesbar, sonst braucht dich nichts', 'count': 0,
-                'notes': [hint], 'loading': False, 'groups': []}
+                'notes': [hint] + _quota_notes(snapshot, settings, now), 'loading': False, 'groups': []}
     if not projects:
         return {'stand': now, 'headline': 'Noch kein Projekt eingetragen', 'count': 0,
-                'notes': ["'fabrik init' im Projektordner trägt es ein."], 'loading': False, 'groups': []}
+                'notes': ["'fabrik init' im Projektordner trägt es ein."] + _quota_notes(snapshot, settings, now),
+                'loading': False, 'groups': []}
     notes = [hint] if broken else []
     sessions = snapshot['sessions']
     sat = sessions.get('at')
@@ -331,5 +365,6 @@ def build(snapshot, settings, now):
         groups.append({'key': 'naechstes', 'title': 'Als Nächstes', 'rows': next_up})
     if lying:
         groups.append({'key': 'liegt', 'title': 'Liegt lange', 'rows': lying})
+    notes.extend(_quota_notes(snapshot, settings, now))
     return {'stand': now, 'headline': headline, 'count': count, 'notes': notes,
             'loading': loading, 'groups': groups}
