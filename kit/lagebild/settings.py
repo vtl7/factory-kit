@@ -1,12 +1,18 @@
 """Einstellungen des Lagebilds."""
 import os
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 import fabrik_lib as lib
 
+# Vor dem Ordner kit/, sonst gälte 'auswertung' als leeres Paket.
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'auswertung'))
+from auswertung import WORTHWHILE_JOBS  # noqa: E402
+
 DEFAULTS = {'port': 8737, 'sitzungen_s': 10, 'github_s': 60, 'sitzungen_alt_s': 60,
             'github_alt_s': 300, 'github_verfall_s': 3600, 'offen_s': 90,
             'leerlauf_min': 30, 'nachsehen_s': 7200, 'abfrage_s': 5, 'zeitlimit_s': 30,
+            'auswertung_s': 3600, 'auswertung_auftraege': WORTHWHILE_JOBS,
             'stapel_liegt_tage': 14, 'konzept_liegt_tage': 30, 'idee_liegt_tage': 30}
 
 

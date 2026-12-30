@@ -162,17 +162,35 @@ def _quota_notes(snapshot, settings, now):
     return notes
 
 
+def _evaluation_rows(snapshot, settings, now):
+    """„Auswertung lohnt sich“, solange die Zählung nicht älter als zwei Abfragen ist."""
+    found = snapshot.get('evaluation')
+    if (not found or found['count'] < settings.auswertung_auftraege
+            or now - found['at'] > 2 * settings.auswertung_s):
+        return []
+    return [{'project': 'Fabrik-Kit', 'title': 'Auswertung lohnt sich', 'number': None, 'url': None,
+             'pr': None, 'sessions': [], 'moved': None, 'kind': 'Auswertung', 'urgent': False,
+             'reason': '%d Aufträge seit der letzten Auswertung abgeschlossen.' % found['count'],
+             'action': '', 'details': [], 'worker': None, 'repo': 'kit',
+             'target': {'kind': 'auswertung'}, 'goes': 'neue Sitzung'}]
+
+
+def _next_group(rows):
+    return [{'key': 'naechstes', 'title': 'Als Nächstes', 'rows': rows}] if rows else []
+
+
 def build(snapshot, settings, now):
     projects = snapshot['projects']
     broken = bool(snapshot.get('projects_error'))
     hint = 'Die Projektliste ~/.config/fabrik/projekte.json ist nicht lesbar.'
     if broken and not projects:
         return {'stand': now, 'headline': 'Nicht alles lesbar, sonst braucht dich nichts', 'count': 0,
-                'notes': [hint] + _quota_notes(snapshot, settings, now), 'loading': False, 'groups': []}
+                'notes': [hint] + _quota_notes(snapshot, settings, now), 'loading': False,
+                'groups': _next_group(_evaluation_rows(snapshot, settings, now))}
     if not projects:
         return {'stand': now, 'headline': 'Noch kein Projekt eingetragen', 'count': 0,
                 'notes': ["'fabrik init' im Projektordner trägt es ein."] + _quota_notes(snapshot, settings, now),
-                'loading': False, 'groups': []}
+                'loading': False, 'groups': _next_group(_evaluation_rows(snapshot, settings, now))}
     notes = [hint] if broken else []
     sessions = snapshot['sessions']
     sat = sessions.get('at')
@@ -374,8 +392,7 @@ def build(snapshot, settings, now):
         groups.append({'key': 'nachsehen', 'title': 'Nachsehen', 'rows': looking})
     if running:
         groups.append({'key': 'laeuft', 'title': 'Läuft', 'rows': running})
-    if next_up:
-        groups.append({'key': 'naechstes', 'title': 'Als Nächstes', 'rows': next_up})
+    groups.extend(_next_group(next_up + _evaluation_rows(snapshot, settings, now)))
     if lying:
         groups.append({'key': 'liegt', 'title': 'Liegt lange', 'rows': lying})
     notes.extend(_quota_notes(snapshot, settings, now))

@@ -82,7 +82,8 @@ class IntegrationTests(unittest.TestCase):
 
     def test_server_replaces_usage_on_error(self):
         with tempfile.TemporaryDirectory() as directory, mock.patch.dict(os.environ, {
-                'FABRIK_USAGE_LOG': str(Path(directory) / 'usage.jsonl')}):
+                'FABRIK_USAGE_LOG': str(Path(directory) / 'usage.jsonl'),
+                'FABRIK_DATEN_FILE': str(Path(directory) / 'daten.yml')}):
             calls = [[entry(NOW - 10, five={'prozent': 95, 'reset': NOW + 100})], RuntimeError('Testfehler')]
             def load(path):
                 result = calls.pop(0)

@@ -251,6 +251,9 @@ class ClickTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
+        patch = mock.patch.dict(os.environ, FABRIK_DATEN_FILE=str(Path(self.tmp.name) / 'daten.yml'))
+        patch.start()
+        self.addCleanup(patch.stop)
         self.desktop, self.cleaned = Desktop(), []
         self.state = server.State(
             SimpleNamespace(**settings.DEFAULTS),
