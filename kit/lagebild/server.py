@@ -158,7 +158,10 @@ class Handler(BaseHTTPRequestHandler):
         site = self.headers.get('Sec-Fetch-Site')
         if host not in hosts or (origin is not None and origin not in {'http://' + h for h in hosts}):
             return False
-        if self.path.startswith('/api/') and site in ('cross-site', 'same-site'):
+        # Fremde Seiten dürfen höchstens die Seite selbst ansteuern, nie etwas einbinden.
+        navigation = (self.path == '/' and self.headers.get('Sec-Fetch-Mode') == 'navigate'
+                      and self.headers.get('Sec-Fetch-Dest') == 'document')
+        if site in ('cross-site', 'same-site') and not navigation:
             return False
         if self.command == 'POST' and origin is None and site != 'same-origin':
             return False
@@ -177,7 +180,6 @@ class Handler(BaseHTTPRequestHandler):
             name = {'/': 'page.html', '/app.css': 'page.css', '/app.js': 'page.js'}[self.path]
             content_type = {'/': 'text/html', '/app.css': 'text/css', '/app.js': 'text/javascript'}[self.path]
             body = (Path(__file__).resolve().parent / name).read_bytes()
-            self.server.state.touch()
             self._send(200, body, content_type + '; charset=utf-8')
         else:
             self._send(404)

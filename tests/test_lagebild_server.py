@@ -3,6 +3,7 @@ import argparse
 import http.client
 import json
 import os
+import socket
 import sys
 import tempfile
 import time
@@ -159,6 +160,13 @@ class HttpTests(unittest.TestCase):
         self.assertEqual(self.request('GET', '/api/ping', {'Host': 'example.com'})[0], 403)
         self.assertEqual(self.request('GET', '/api/lage', {'Origin': 'http://example.com'})[0], 403)
         self.assertEqual(self.request('GET', '/api/lage', {'Sec-Fetch-Site': 'same-site'})[0], 403)
+        for path in ('/', '/app.js', '/app.css'):
+            self.assertEqual(self.request('GET', path, {'Sec-Fetch-Site': 'cross-site'})[0], 403, path)
+            self.assertEqual(self.request('GET', path)[0], 200, path)
+        self.assertIsNone(self.state.last_page)  # die Dateien allein sind keine offene Seite
+        navigation = {'Sec-Fetch-Site': 'cross-site', 'Sec-Fetch-Mode': 'navigate', 'Sec-Fetch-Dest': 'document'}
+        self.assertEqual(self.request('GET', '/', navigation)[0], 200)
+        self.assertEqual(self.request('GET', '/app.js', navigation)[0], 403)
         self.assertEqual(self.request('POST', '/api/aktualisieren')[0], 403)
         origin = 'http://127.0.0.1:%d' % port
         self.assertEqual(self.request('POST', '/api/aktualisieren', {'Origin': origin})[0], 200)
@@ -184,6 +192,10 @@ class CliTests(unittest.TestCase):
         handlers = [h for h in cli.OPENER.handlers if isinstance(h, cli.urllib.request.ProxyHandler)]
         self.assertEqual([h.proxies for h in handlers if h.proxies], [])
 
+    def test_service_without_http_is_foreign(self):
+        with mock.patch.object(cli.OPENER, 'open', side_effect=cli.http.client.BadStatusLine('SSH-2.0')):
+            self.assertEqual(cli.ping(8737), {'dienst': 'fremd'})
+
     def test_launch_environment(self):
         args = argparse.Namespace(port=None, nicht_oeffnen=True, vordergrund=False)
         config = SimpleNamespace(port=8737, leerlauf_min=30)
@@ -195,6 +207,7 @@ class CliTests(unittest.TestCase):
              mock.patch.dict(os.environ, {'GH_REPO': 'o/r', 'CLAUDE_TEST': 'x',
                                           'CLAUDE_CONFIG_DIR': '/tmp/example', 'ANTHROPIC_TEST': 'x'}):
             self.assertEqual(cli.execute(args), 0)
+            self.assertTrue(popen.call_args.kwargs['start_new_session'])
             env = popen.call_args.kwargs['env']
             self.assertNotIn('GH_REPO', env)
             self.assertNotIn('CLAUDE_TEST', env)
@@ -210,3 +223,24 @@ class CliTests(unittest.TestCase):
                                               capture_output=True, text=True, timeout=5)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('--nicht-oeffnen', result.stdout)
+
+
+class MainTests(unittest.TestCase):
+    def test_server_ends_by_itself_without_a_page(self):
+        config = SimpleNamespace(**settings.DEFAULTS)
+        config.leerlauf_min = 0.001
+        done = []
+        with mock.patch.object(server.settings, 'load', return_value=config), \
+             mock.patch.object(server.signal, 'signal'):
+            thread = server.threading.Thread(target=lambda: done.append(server.main(['--port', '0'])), daemon=True)
+            thread.start()
+            thread.join(8)
+        self.assertEqual(done, [0])
+
+    def test_taken_port_ends_with_one(self):
+        taken = socket.socket()
+        self.addCleanup(taken.close)
+        taken.bind(('127.0.0.1', 0))
+        taken.listen()
+        with mock.patch.object(server.sys, 'stderr'):
+            self.assertEqual(server.main(['--port', str(taken.getsockname()[1])]), 1)

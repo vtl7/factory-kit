@@ -1,12 +1,15 @@
 """Tests für das lokale Lagebild."""
 import json
 import os
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
 from helpers import ROOT, git, lib
+from test_daten import DataCase
+import usage
 import sys
 sys.path.insert(0, str(ROOT / 'kit'))
 from lagebild import settings, projects, claude, model
@@ -218,3 +221,39 @@ class LagebildTest(unittest.TestCase):
                 'github': {repo: {'at': 30, 'data': {'issues': [issue], 'pulls': [pull]}, 'error': None}}}
         row = model.build(snap, settings.load(), 30)['groups'][0]['rows'][0]
         self.assertEqual((row['step'], row['details'][0]), (1, 'Teil 2 von 3'))
+
+    def test_blocked_background_session_needs_you_even_when_idle(self):
+        entries = [{'cwd': '/tmp/a', 'status': 'idle', 'state': 'blocked'},
+                   {'cwd': '/tmp/b', 'status': 'busy', 'state': 'blocked'},
+                   {'cwd': '/tmp/c', 'status': 'idle', 'state': 'done'}]
+        with mock.patch.object(lib, 'run', return_value=(0, json.dumps(entries), '')):
+            self.assertEqual([x['state'] for x in claude.sessions(2)], ['wartet_antwort', 'arbeitet', 'ruht'])
+
+    def test_headline_with_one_thing_and_stale_data_and_missing_session_at_acceptance(self):
+        repo = 'o/beispiel-shop'
+        issues = [{'number': 1, 'title': 'A', 'url': 'https://example.com/i/1', 'labels': ['Vorfall'], 'updated': 1},
+                  {'number': 2, 'title': 'B', 'url': 'https://example.com/i/2', 'labels': ['In Arbeit'],
+                   'updated': 2}]
+        pull = {'number': 8, 'issue': 2, 'url': 'https://example.com/p/8', 'open': False, 'merged': True,
+                'head_sha': 'a', 'labels': [], 'updated': 2, 'verdicts': [], 'rounds': 0}
+        snap = {'projects': [repo], 'sessions': {'at': 400, 'data': [], 'error': None},
+                'github': {repo: {'at': 10, 'data': {'issues': issues, 'pulls': [pull]}, 'error': None}}}
+        result = model.build(snap, settings.load(), 400)
+        self.assertEqual(result['headline'], 'Mindestens 1 Sache braucht dich')
+        self.assertEqual(result['groups'][1]['rows'][0]['details'], ['keine Sitzung auf diesem Rechner'])
+
+
+class ImportFromDataRepoTest(DataCase):
+    def test_entries_are_taken_over_once_and_a_failure_is_made_up_for(self):
+        self.set_up()
+        path = self.tmp / 'projekte.json'
+        self.remote.path.rename(self.tmp / 'weg.git')
+        shutil.rmtree(usage.log_path().parent / 'daten')  # ohne Klon muss neu geholt werden
+        self.assertIsNotNone(projects.import_data_repo())
+        self.assertFalse(path.exists())
+        (self.tmp / 'weg.git').rename(self.remote.path)
+        self.assertIsNone(projects.import_data_repo())
+        self.assertEqual([entry['repo'] for entry in projects.load()], ['own/probe'])
+        path.write_text(json.dumps({'uebernommen': True, 'projekte': []}), encoding='utf-8')
+        self.assertIsNone(projects.import_data_repo())
+        self.assertEqual(projects.load(), [])

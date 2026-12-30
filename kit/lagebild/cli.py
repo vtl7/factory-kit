@@ -1,4 +1,5 @@
 """Startet das Lagebild im Browser."""
+import http.client
 import json
 import os
 import subprocess
@@ -32,7 +33,7 @@ def ping(port):
         return {'dienst': 'fremd'}
     except (urllib.error.URLError, TimeoutError, OSError):
         return None
-    except (ValueError, UnicodeError):
+    except (http.client.HTTPException, ValueError, UnicodeError):  # kein HTTP, etwa ein SSH-Banner
         return {'dienst': 'fremd'}
 
 

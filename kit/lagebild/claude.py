@@ -22,12 +22,12 @@ def sessions(timeout):
         if not isinstance(item, dict) or not isinstance(item.get('cwd'), str) or not item['cwd']:
             continue
         status = item.get('status')
-        if status == 'busy' or (not status and item.get('state') == 'working'):
-            state = 'arbeitet'
-        elif status == 'waiting':
+        if status == 'waiting':
             state = ('wartet_freigabe' if item.get('waitingFor') in
                      ('permission prompt', 'sandbox request', 'worker request') else 'wartet_antwort')
-        elif not status and item.get('state') == 'blocked':
+        elif status == 'busy' or (not status and item.get('state') == 'working'):
+            state = 'arbeitet'
+        elif item.get('state') == 'blocked':  # Hintergrundsitzung: braucht dich, auch wenn sie 'idle' meldet
             state = 'wartet_antwort'
         elif status == 'idle' or (not status and item.get('state') in ('done', 'failed', 'stopped')):
             state = 'ruht'

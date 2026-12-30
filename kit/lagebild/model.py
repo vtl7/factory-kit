@@ -117,7 +117,7 @@ def build(snapshot, settings, now):
                 details.append('braucht später deine Freigabe')
             if local and all(s['state'] == 'ruht' for s in local):
                 details.append('Sitzung ruht')
-            if not local and fresh_sessions and step != 3:
+            if not local and fresh_sessions:
                 details.append('keine Sitzung auf diesem Rechner')
             row = {'project': name, 'title': issue['title'] if issue else
                    ('Sitzung ohne lesbaren Auftrag' if expired and number else 'Sitzung ohne Auftrag'),
@@ -151,10 +151,11 @@ def build(snapshot, settings, now):
     needed.sort(key=lambda x: (x[0], x[1]))
     running.sort(key=lambda x: x['moved'] if x['moved'] is not None else float('inf'))
     count = len(needed)
-    headline = ('Mindestens %d %s brauchen dich' % (count, 'Sache' if count == 1 else 'Sachen') if stale and count
-                else 'Nicht alles lesbar, sonst braucht dich nichts' if stale else
-                '%d %s braucht dich' % (count, 'Sache' if count == 1 else 'Sachen') if count == 1 else
-                '%d Sachen brauchen dich' % count if count else 'Gerade braucht dich nichts')
+    needing = '%d %s dich' % (count, 'Sache braucht' if count == 1 else 'Sachen brauchen')
+    if stale:
+        headline = 'Mindestens ' + needing if count else 'Nicht alles lesbar, sonst braucht dich nichts'
+    else:
+        headline = needing if count else 'Gerade braucht dich nichts'
     if loading and count == 0:
         headline = 'Wird gelesen …'
     groups = []
