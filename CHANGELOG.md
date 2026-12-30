@@ -11,6 +11,7 @@ Solange die Hauptnummer 0 ist, kann jede Nebenversion (0.x) Inkompatibles mitbri
 ### Hinzugefügt
 
 - Lagebild, Scheibe 4: `fabrik lagebild` zeigt auf einer lokalen Seite über alle Projekte, wo der Product Owner gebraucht wird und was läuft. `fabrik init` trägt dafür jedes Projekt in eine lokale Liste ein. Das Lagebild zeigt nur an und wird nicht in Projekte kopiert.
+- Auswertung des privaten Daten-Repos mit Auftragskennzahlen, Vergleichen, Einträgen, Issue-Nachtrag und Wortprüfung.
 
 ### Geändert
 

@@ -6,6 +6,7 @@
   fabrik version                         Kit-Version, im Projekt auch die eingebundene
   fabrik daten einrichten|senden|sammeln|status  Ereignisse im eigenen privaten Daten-Repo sammeln
   fabrik lagebild [--nicht-oeffnen]      Lagebild über alle eingetragenen Projekte öffnen
+  fabrik auswertung [eintragen|nachtragen|wortpruefung]  Daten-Repo auswerten (nur aus dem Kit)
 """
 
 import argparse
@@ -22,6 +23,8 @@ sys.path.insert(0, str(KIT / "fabrik"))
 sys.path.insert(0, str(KIT))
 import lagebild.cli as lagebild_cli  # noqa: E402
 from lagebild import projects as dashboard_projects  # noqa: E402
+sys.path.insert(0, str(KIT / "auswertung"))
+import auswertung  # noqa: E402
 import daten  # noqa: E402
 import fabrik_lib as lib  # noqa: E402
 
@@ -362,9 +365,10 @@ def main(argv=None):
     sub.add_parser("version", help="Version des Kits und des eingebundenen Stands zeigen")
     daten.add_commands(sub.add_parser("daten", help="Ereignisse im eigenen privaten Daten-Repo sammeln"))
     lagebild_cli.add_commands(sub.add_parser("lagebild", help="Lokales Lagebild öffnen"))
+    auswertung.add_commands(sub.add_parser("auswertung", help="private Daten auswerten"))
     args = parser.parse_args(argv)
-    commands = {"init": cmd_init, "setup": cmd_setup, "version": cmd_version,
-                "daten": daten.execute, "lagebild": lagebild_cli.execute}
+    commands = {"init": cmd_init, "setup": cmd_setup, "version": cmd_version, "daten": daten.execute,
+                "lagebild": lagebild_cli.execute, "auswertung": lambda args: auswertung.execute(args, KIT.parent)}
     try:
         return commands[args.cmd](args)
     except lib.FabrikError as exc:

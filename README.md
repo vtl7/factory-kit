@@ -71,6 +71,8 @@ Danach trägt `fabrik init` jedes Projekt dort ein, und Bau und Prüfung senden 
 
 `fabrik daten sammeln` ergänzt, was bei GitHub schon steht: Zeitpunkte, Größe, Stufe, Prüfurteile, Reverts und Eingriffe aller eingetragenen Projekte, ohne Titel und Texte. Dabei holt er auch die Zählwerte ab, die Cloud-Sitzungen mit `cloud_kommentare: an` als Kommentar am Issue hinterlassen, und löscht diese Kommentare danach. Der Befehl läuft nur auf Aufruf.
 
+`fabrik auswertung` rechnet aus dem Daten-Repo fünf Kennzahlen je Aufstellung, mit Fallzahl und Unsicherheit, und nennt die auffälligen Aufträge. Gedacht ist die Ausgabe für die KI: In einer Sitzung im Ordner des Kits führt der Skill `auswertung` von dort zu höchstens drei Vorschlägen. Geändert wird nur nach deinem Ja. Jede Auswertung hinterlässt im Daten-Repo einen Eintrag ohne Freitext. Befehl und Skill bleiben im Kit und werden in kein Projekt kopiert.
+
 ## Lagebild
 
 ```bash
