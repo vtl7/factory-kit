@@ -5,6 +5,7 @@
   fabrik setup [--partner codex|keiner]  einmal je Rechner
   fabrik version                         Kit-Version, im Projekt auch die eingebundene
   fabrik daten einrichten|senden|sammeln|status  Ereignisse im eigenen privaten Daten-Repo sammeln
+  fabrik lagebild [--nicht-oeffnen]      Lagebild über alle eingetragenen Projekte öffnen
   fabrik auswertung [eintragen|nachtragen|wortpruefung]  Daten-Repo auswerten (nur aus dem Kit)
 """
 
@@ -19,6 +20,9 @@ from pathlib import Path
 
 KIT = Path(__file__).resolve().parent.parent / "kit"
 sys.path.insert(0, str(KIT / "fabrik"))
+sys.path.insert(0, str(KIT))
+import lagebild.cli as lagebild_cli  # noqa: E402
+from lagebild import projects as dashboard_projects  # noqa: E402
 sys.path.insert(0, str(KIT / "auswertung"))
 import auswertung  # noqa: E402
 import daten  # noqa: E402
@@ -206,6 +210,16 @@ def setup_github(root, report):
                   + ("eingeschaltet" if code == 0 else "FEHLER " + err.strip()))
 
 
+def register_dashboard(root, report):
+    """The local list of the dashboard. A failure is only reported, like register_data()."""
+    try:
+        entered = dashboard_projects.register(root)
+        if entered:
+            report.append(f"  Lagebild: eingetragen als {entered}")
+    except (lib.FabrikError, OSError, ValueError) as exc:
+        report.append(f"  Lagebild: FEHLER {exc}")
+
+
 def register_data(root, name, report):
     """A failure is only reported: the kit itself is bound in either way."""
     try:
@@ -248,6 +262,7 @@ def cmd_init(args):
     merge_settings(root, report)
     merge_agents(root, report)
     install_workflow(root, main_branch, report)
+    register_dashboard(root, report)
     if not args.no_github:
         setup_github(root, report)
         register_data(root, args.kennung, report)
@@ -349,10 +364,11 @@ def main(argv=None):
     p.add_argument("--partner", choices=("codex", "keiner"))
     sub.add_parser("version", help="Version des Kits und des eingebundenen Stands zeigen")
     daten.add_commands(sub.add_parser("daten", help="Ereignisse im eigenen privaten Daten-Repo sammeln"))
+    lagebild_cli.add_commands(sub.add_parser("lagebild", help="Lokales Lagebild öffnen"))
     auswertung.add_commands(sub.add_parser("auswertung", help="private Daten auswerten"))
     args = parser.parse_args(argv)
     commands = {"init": cmd_init, "setup": cmd_setup, "version": cmd_version, "daten": daten.execute,
-                "auswertung": lambda args: auswertung.execute(args, KIT.parent)}
+                "lagebild": lagebild_cli.execute, "auswertung": lambda args: auswertung.execute(args, KIT.parent)}
     try:
         return commands[args.cmd](args)
     except lib.FabrikError as exc:

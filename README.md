@@ -74,6 +74,16 @@ Danach trägt `fabrik init` jedes Projekt dort ein, und Bau und Prüfung senden 
 
 `fabrik auswertung` rechnet aus dem Daten-Repo fünf Kennzahlen je Aufstellung, mit Fallzahl und Unsicherheit, und nennt die auffälligen Aufträge. Gedacht ist die Ausgabe für die KI: In einer Sitzung im Ordner des Kits führt der Skill `auswertung` von dort zu höchstens drei Vorschlägen. Geändert wird nur nach deinem Ja. Jede Auswertung hinterlässt im Daten-Repo einen Eintrag ohne Freitext. Befehl und Skill bleiben im Kit und werden in kein Projekt kopiert.
 
+## Lagebild
+
+```bash
+~/factory-kit/bin/fabrik lagebild
+```
+
+Zeigt über alle eingetragenen Projekte, wo du gebraucht wirst und was läuft. Der Befehl startet bei Bedarf einen kleinen Server auf `127.0.0.1` und öffnet die Seite, `--nicht-oeffnen` gibt nur die Adresse aus. War 30 Minuten lang keine Seite offen, beendet sich der Server. Die Seite zeigt nur an und ändert nichts. Ein Daten-Repo braucht sie nicht.
+
+Welche Projekte erscheinen, steht in `~/.config/fabrik/projekte.json`. `fabrik init` trägt jedes Projekt ein, Einträge eines Daten-Repos werden einmal übernommen. Wer ein Projekt nicht mehr sehen will, löscht dort seinen Eintrag. Port, Takte und Schwellen lassen sich in `~/.config/fabrik/lagebild.yml` ändern (`port`, `sitzungen_s`, `github_s`, `sitzungen_alt_s`, `github_alt_s`, `github_verfall_s`, `offen_s`, `leerlauf_min`, `abfrage_s`, `zeitlimit_s`).
+
 ## Versionen
 
 Das Kit folgt [Semantic Versioning](https://semver.org/lang/de/). Die Nummer steht in `kit/VERSION`, die Änderungen je Version in [CHANGELOG.md](CHANGELOG.md). `fabrik init` schreibt die Kit-Version samt Commit nach `.claude/fabrik/VERSION` und in den Kopf von `.fabrik/fabrik.yml`. So ist in jedem Projekt nachvollziehbar, welcher Stand eingebunden ist:
