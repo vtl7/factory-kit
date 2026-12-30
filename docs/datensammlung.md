@@ -1,6 +1,6 @@
 # Datensammlung, Lagebild und Auswertung – Konzept
 
-Stand 30. Dezember 2026. Das Konzept ist abgeschlossen, gebaut sind davon die Scheiben 1 bis 3. Jede weitere [Scheibe](#scheiben) braucht vor dem Bau ein Auftragsblatt. Bei Widerspruch gilt [`KONZEPT.md`](../KONZEPT.md).
+Stand 30. Dezember 2026. Das Konzept ist abgeschlossen, gebaut sind davon die Scheiben 1 bis 3 und 8. Jede weitere [Scheibe](#scheiben) braucht vor dem Bau ein Auftragsblatt. Bei Widerspruch gilt [`KONZEPT.md`](../KONZEPT.md).
 
 ## Ziel
 
@@ -136,7 +136,10 @@ Titel, Texte, Kommentare, Branch-Namen, Kontonamen und eigene Labels eines Proje
 | `fabrik daten senden` | Puffer ins Daten-Repo schieben |
 | `fabrik daten sammeln` | Abzüge aus GitHub für alle eingetragenen Projekte. Projekte mit `daten: aus` im Hauptzweig werden übersprungen, nicht erreichbare gemeldet (Exitcode 1) |
 | `fabrik lagebild` | Startet den kleinen lokalen Server, falls er nicht läuft, und öffnet das [Lagebild](#das-lagebild). Noch nicht gebaut |
-| `fabrik auswertung` | Rechnet die Kennzahlen und gibt sie als Text für die KI aus, siehe [Auswertung](#die-auswertung). Noch nicht gebaut |
+| `fabrik auswertung` | Rechnet die Kennzahlen und gibt sie als Text für die KI aus, siehe [Auswertung](#die-auswertung). Schreibt nichts |
+| `fabrik auswertung eintragen` | Hält eine Auswertung im Daten-Repo fest, je Vorschlag mit `--vorschlag`, sonst mit `--keine-vorschlaege` |
+| `fabrik auswertung nachtragen` | Trägt die fehlende Issue-Nummer eines angenommenen Vorschlags nach |
+| `fabrik auswertung wortpruefung <Datei>` | Prüft einen Text gegen die private Wortliste und die Projekte aus dem Daten-Repo |
 
 Einen Schalter gibt es nicht: Lagebild und Auswertung laufen nur, wenn sie jemand aufruft.
 
@@ -282,6 +285,18 @@ Fünf, gezählt je abgeschlossenem Auftrag:
 - **Vorher und Nachher** trennt ein Wechsel der Aufstellung oder ein umgesetzter Vorschlag, nicht jede Kit-Version. Die Mischung aus Größe und Risikostufe steht neben jedem Vergleich.
 - **Unsicherheit:** Jede Zahl steht mit ihrer Fallzahl da, jeder Anteil mit seiner Unsicherheit, berechnet mit einem Verfahren für kleine Fallzahlen, etwa dem Wilson-Intervall. „Besser“ oder „schlechter“ steht nur bei deutlichem Unterschied, sonst „nicht zu unterscheiden“. Rechenbeispiel: 6 von 10 gegen 9 von 10 kann noch Zufall sein.
 
+### So wird gerechnet
+
+Festlegungen, die der Bau getroffen hat:
+
+- **Aufstellung:** aus den Läufen mit `rolle` `bauen` und `pruefen`, ergänzt um `gebaut_von` und die Prüfer der Urteile. Ohne Modell heißt es „Modell unbekannt“. „Allein“ heißt, dass jeder prüfende Hersteller auch gebaut hat, oder dass das Issue `Prüfung: Claude allein` trägt. „Über Kreuz“ heißt ohne Überschneidung, sonst „gemischt“.
+- **Runden:** Urteile `CHANGES` und `ESCALATE` über alle PRs des Auftrags. Ohne jedes Urteil ist die Zahl unbekannt.
+- **Schaden:** `Festgefahren` (auch ab drei Runden, falls das Label schon entfernt ist), `Vorfall` am Issue des Auftrags oder ein gemergter Revert eines seiner PRs. Ein Vorfall in einem eigenen Issue lässt sich keinem Auftrag zuordnen und zählt nur über die Rücknahme.
+- **Dauer:** vom ersten `lauf_start` beim Bauen bis zum letzten Merge ohne Reverts.
+- **Deutlicher Unterschied:** Das Intervall der Differenz (Newcombe, aus Wilson) enthält die 0 nicht, bei mindestens 5 Fällen je Seite. Nur Anteile werden so beurteilt, Dauer und Verbrauch stehen ohne Urteil.
+- **Umgesetzt** ist ein angenommener Vorschlag mit dem Schließen seines Issues, bei Änderungen am Rechner mit dem Eintrag. Vorschläge ans Kit lassen sich nur beurteilen, wenn das Kit selbst eingetragen ist. Wann ein Projekt die Änderung mit `fabrik init` übernommen hat, fließt nicht ein.
+- **Eingriffe** zählen nur, soweit sie als Kommentar `Eingriff:` festgehalten sind.
+
 ### Ablauf
 
 1. `fabrik auswertung` rechnet und gibt kompakten Text mit festen Tabellen aus, dazu die auffälligen Aufträge mit Nummer. Die KI rechnet nicht selbst, liest aber bei diesen Aufträgen nach.
@@ -312,6 +327,14 @@ Der Bericht wird nicht gespeichert, das Skript kann die Zahlen neu berechnen. Im
 | Auswertung | Zeitpunkt, Liste der Vorschläge (darf leer sein) |
 | Vorschlag | Kennzahl, betroffener Teil der Fabrik, Ziel (Kit, Rechner oder Kennung des Projekts), angenommen oder abgelehnt, Issue-Nummer |
 
+Ein Eintrag ist eine Datei `auswertungen/<Zeitpunkt>.json` mit `schema` (1), `zeit` und `vorschlaege`, höchstens drei. Je Vorschlag:
+
+- `kennzahl`: `runden`, `eingriffe`, `schaden`, `dauer`, `verbrauch`
+- `teil`: `auftrag`, `bauen`, `pruefen`, `abnahme`, `gate`, `risiko`, `stufen_hook`, `ci`, `daten`, `lagebild`, `auswertung`, `partner`, `projektregeln`, `projekteinstellung`
+- `ziel`: `kit`, `rechner` oder die Kennung eines Projekts
+- `entscheidung`: `angenommen` oder `abgelehnt`
+- `issue`: Nummer, kann fehlen
+
 Der Zeitpunkt sagt dem Lagebild, ab wann es neu zählt. Die Vorschläge verhindern, dass Abgelehntes immer wiederkommt. Fehlt bei einem angenommenen Vorschlag für ein Projekt noch die Issue-Nummer, fragt die nächste Auswertung danach.
 
 ## Scheiben
@@ -328,7 +351,7 @@ Noch zu bauen, in dieser Reihenfolge. Jede Scheibe nützt für sich:
 5. **Lagebild: hinführen.** Die Kit-Skripte schreiben Zuordnung, Scheibe, Agent, Modell und Leitstand mit. Der Klick öffnet Sitzung oder Leitstand. Dazu die Gruppe „Nachsehen“. Mit dieser Scheibe wird in `KONZEPT.md` der Satz „Nur dort schreibt der Product Owner“ geändert, sinngemäß: Aufträge gibt er im Leitstand, Rückfragen beantwortet er in der Sitzung, die sie stellt.
 6. **Fehlende Daten.** Modell von Claude, Beginn des Baus und verlässliche Größe kommen in die Sammlung. Sie steht vor Scheibe 7, weil diese Angaben bei jedem Auftrag fehlen, der vorher läuft.
 7. **Lagebild: vorausschauen.** „Als Nächstes“, „Liegt lange“, Halt am Kontingent und die Frage an den Product Owner im Wortlaut, mit der festen Zeile in Abnahme-Kommentar und Vorfall-Issue.
-8. **Auswertung.** `fabrik auswertung` mit Kennzahlen, Unsicherheit und auffälligen Aufträgen, der Skill dazu, die Einträge im Daten-Repo, die Prüfung gegen die Wortliste und die Zeile „Auswertung lohnt sich“ im Lagebild.
+8. **Auswertung,** gebaut: `fabrik auswertung` mit Kennzahlen, Unsicherheit und auffälligen Aufträgen, der Skill dazu, die Einträge im Daten-Repo und die Prüfung gegen die Wortliste. Die Zeile „Auswertung lohnt sich“ im Lagebild kommt mit Scheibe 7, die Zählung dafür ist da.
 
 Die Scheiben 5 und 6 ändern Skripte in den Projekten und wirken dort erst nach dem nächsten `fabrik init`.
 
