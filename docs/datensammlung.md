@@ -1,12 +1,28 @@
-# Datensammlung und Dashboard – Konzept
+# Datensammlung, Lagebild und Auswertung – Konzept
 
-Stand 26. Dezember 2026. Das Konzept ist abgeschlossen, gebaut sind davon die Scheiben 1 bis 3. Jede [Scheibe](#scheiben) braucht vor dem Bau ein Auftragsblatt. Bei Widerspruch gilt [`KONZEPT.md`](../KONZEPT.md).
+Stand 30. Dezember 2026. Das Konzept ist abgeschlossen, gebaut sind davon die Scheiben 1 bis 3. Jede weitere [Scheibe](#scheiben) braucht vor dem Bau ein Auftragsblatt. Bei Widerspruch gilt [`KONZEPT.md`](../KONZEPT.md).
 
 ## Ziel
 
-Die Fabrik soll mit der Zeit besser werden, und das sieht nur, wer misst. Jedes neue Modell verändert das Verhalten von Bau und Prüfung, auch wenn am Kit nichts geändert wird. Deshalb sammelt das Kit Daten über seine eigenen Abläufe, in jedem Projekt, in das es eingebunden ist, und führt sie projektübergreifend zusammen. Ein Dashboard, das man einschalten kann, zeigt in einem Board, was gerade wo passiert, und was die gesammelten Daten sagen.
+Drei Teile, die aufeinander aufbauen, aber getrennt gebaut werden:
 
-Gemessen werden Ergebnisse, nicht Ausstoß: ob eine Lieferung abgenommen wurde und Bestand hat, nicht Zeilen, PRs oder Tokens. Die Ideen stammen aus öffentlichen Vorträgen und Texten, siehe [Quellen](#quellen).
+- **Datensammlung:** Das Kit sammelt Zählwerte über seine eigenen Abläufe, in jedem Projekt, in das es eingebunden ist, und führt sie projektübergreifend zusammen.
+- **Lagebild,** für den Product Owner: Was läuft gerade wo, und wo wird er gebraucht? Über alle Projekte, am Rechner.
+- **Auswertung,** für die KI: Wo hakt die Fabrik, und hat die letzte Änderung geholfen? Daraus entstehen Vorschläge, über die der Product Owner entscheidet.
+
+Die Fabrik soll mit der Zeit besser werden, und das sieht nur, wer misst. Jedes neue Modell verändert das Verhalten von Bau und Prüfung, auch wenn am Kit nichts geändert wird. Gemessen werden Ergebnisse, nicht Ausstoß: ob eine Lieferung abgenommen wurde und Bestand hat, nicht Zeilen, PRs oder Tokens. Die Ideen stammen aus öffentlichen Vorträgen und Texten, siehe [Quellen](#quellen).
+
+## Begriffe
+
+| Begriff | Bedeutung |
+| --- | --- |
+| Auftrag | ein Issue mit Auftragsblatt. Wie es um ihn steht, weiß GitHub |
+| abgeschlossener Auftrag | geschlossenes Issue, zu dem es mindestens einen PR gab, auch einen verworfenen |
+| Sitzung | ein laufender Chat eines Agenten. Was sie gerade tut, weiß der Rechner |
+| Zuordnung | der lokal gespeicherte Zusammenhang zwischen Sitzung und Auftrag |
+| zuletzt bewegt | der jüngste Zeitpunkt aus Commit, Kommentar, Label oder Aufruf eines Kit-Skripts. In der Anzeige: „Letzte Aktivität“ |
+| Gebraucht | Arbeit steht still, bis der Product Owner etwas entscheidet oder tut |
+| Aufstellung | welches Modell gebaut und welches geprüft hat, mit Stufe, über Kreuz oder allein |
 
 ## Versprechen an alle Nutzer
 
@@ -14,43 +30,25 @@ Die Datensammlung ist eine Funktion für jeden, der das Kit nutzt. Jeder sammelt
 
 1. **Nur in das eigene private Daten-Repo.** Nichts geht an die Maintainer des Kits oder an Dritte. Das Kit enthält keine Telemetrie.
 2. **Erst nach Einrichtung.** Ohne `fabrik daten einrichten` wird nichts zentral gespeichert, der Puffer bleibt auf dem Rechner. Jedes Projekt kann die Sammlung in `.fabrik/fabrik.yml` mit `daten: aus` abschalten.
-3. **Nur Zählwerte und Kennungen.** Keine Gesprächstexte, keine Prompts, keine Diffs, keine Dateiinhalte, keine Befehlszeilen, keine Pfade. Sitzungsverläufe werden verknüpft, nicht kopiert.
+3. **Nur Zählwerte und Kennungen.** Keine Gesprächstexte, keine Prompts, keine Diffs, keine Dateiinhalte, keine Befehlszeilen, keine Pfade. Sitzungsverläufe werden nicht übernommen.
 4. **Offenes Format.** Jedes Feld ist unten beschrieben. Ein Skript lehnt jedes Ereignis mit unbekanntem Feld oder Freitext ab.
 5. **Privat erzwungen.** Ist das Daten-Repo nicht privat, verweigert das Kit das Schreiben.
 
-## Welche Entscheidungen die Daten tragen
+Das Lagebild sammelt nichts und sendet nichts. Es zeigt Titel und Fragen aus GitHub nur an und hält sie nur im Arbeitsspeicher.
 
-In dieser Reihenfolge:
-
-1. **Modell und Stufe je Rolle:** Welche Kombination aus Hersteller, Modell und Stufe baut und prüft mit den wenigsten Runden und den wenigsten späteren Korrekturen?
-2. **Prüfung allein oder über Kreuz:** Prüft Claude allein schlechter als über Kreuz? Verglichen werden nur Aufträge gleicher Größe und Stufe.
-3. **Skill-Anweisungen nachschärfen,** wo Reibung gehäuft auftritt.
-4. **Alte Krücken entfernen,** wenn ein neues Modell sie nicht mehr braucht.
-
-## Kennzahlen
-
-| Kennzahl | Bedeutung | Quelle |
-| --- | --- | --- |
-| Runden bis `APPROVE` | Qualität von Bau und Auftragsblatt | Prüfurteile |
-| Anteil `CHANGES` je Prüfer | Strenge und blinde Flecken je Hersteller und Modell | Prüfurteile |
-| Bestand nach 30 Tagen | Wird gelieferter Code binnen 30 Tagen zurückgenommen oder erneut geändert? | Git |
-| Autonomie | Anteil der Aufträge ohne Eingriff des Product Owners | Issues |
-| Reibungssignale | Runden ab zwei, `Festgefahren`, `Vorfall`, Halt am Nutzungslimit, Eingriff, ungewöhnlich lange Dauer | alle |
-| Dauer | Zeit je Scheibe, je Prüfung und vom Auftragsblatt bis zur Abnahme, jeweils Median und 90. Perzentil | Ereignisse, GitHub |
-| Verbrauch | Partnerläufe und Kontingent je Rolle und Stufe | Ereignisse |
-| Werkzeugnutzung | Werkzeugaufrufe, Werkzeugfehler und abgelehnte Befehle je Sitzung | Sitzungsverläufe |
-
-Reibung wird zuerst nur aus diesen festen Signalen erkannt. Ein Modell als Richter kommt erst dazu, wenn die Signale Reibung zeigen, die sie nicht erklären, und dann nur für auffällige Aufträge.
-
-## Datenquellen
+## Datenquellen der Sammlung
 
 Zwei Arten von Daten, zwei Wege:
 
-**Aus GitHub ableitbar.** Issues mit Größe, Stufe und Labels, die Marker der Prüfurteile an PRs, Merges, Reverts und Vorfälle aus `merge_audit.py`, Commit-Trailer `Gebaut-von` und Kommentare mit dem Präfix `Eingriff:`. Diese Daten liegen schon zentral bei GitHub. Das Kit liest sie beim Sammeln für alle eingetragenen Projekte und legt Abzüge im Daten-Repo ab. Die CI muss dafür nirgends hinschreiben.
+**Aus GitHub ableitbar.** Issues mit Größe, Stufe und Labels, die Marker der Prüfurteile an PRs, Merges, Reverts und Vorfälle aus `merge_audit.py`, Commit-Trailer `Gebaut-von` und Kommentare mit dem Präfix `Eingriff:`, die der Leitstand bei jeder technischen Rettung schreibt. Diese Daten liegen schon zentral bei GitHub. Das Kit liest sie beim Sammeln für alle eingetragenen Projekte und legt Abzüge im Daten-Repo ab. Die CI muss dafür nirgends hinschreiben.
 
-**Nur lokal vorhanden.** Partnerläufe mit Tokens, Punkten und Sitzungszahl, Kontingentstände, Bremsentscheidungen und das Zurücksetzen von Rundenbudgets (heute `~/.fabrik/usage.jsonl`), Laufzeiten des Gates und Zählwerte aus den Sitzungsverläufen von Claude und Partner. Die Kit-Skripte im Projekt schreiben sie als Ereignisse in einen lokalen Puffer und senden sie ins Daten-Repo.
+**Nur lokal vorhanden.** Partnerläufe mit Tokens, Punkten und Sitzungszahl, Kontingentstände, Bremsentscheidungen und das Zurücksetzen von Rundenbudgets (`~/.fabrik/usage.jsonl`). Die Kit-Skripte im Projekt schreiben sie als Ereignisse in einen lokalen Puffer und senden sie ins Daten-Repo.
 
-Eingriffe zählt heute niemand. Künftig schreibt der Leitstand bei jeder technischen Rettung einen Kommentar mit dem Präfix `Eingriff:` ans Issue. Das ist ein Satz im Skill, kein neues Werkzeug.
+**Was noch fehlt** und mit Scheibe 6 kommt:
+
+- das Modell von Claude beim Bauen und Prüfen, bisher ist es nur bei Partnerläufen erfasst
+- der Beginn des Baus, auch wenn Claude selbst baut
+- eine verlässliche Größe: Sie steht nur im Abzug, wenn das Auftragsblatt sie lesbar nennt
 
 ## Aufbau
 
@@ -61,7 +59,8 @@ Projekt C ─┘  (build, review, gate, …)      fabrik daten senden
 
 GitHub (Issues, Urteile, PRs aller Projekte) ── fabrik daten sammeln ──▶ github/
 
-Daten-Repo + GitHub ── fabrik dashboard ──▶ Lagebild und Auswertung, lokal
+GitHub + Sitzungen auf diesem Rechner ── fabrik lagebild ──▶ Seite auf 127.0.0.1
+Daten-Repo ── fabrik auswertung ──▶ Text für die KI
 ```
 
 Gesendet wird am Ende jedes Bau- und Prüfschritts. Klappt das nicht, bleibt das Ereignis im Puffer und geht beim nächsten Mal mit. So funktioniert die Sammlung lokal und in geplanten Aufgaben.
@@ -75,6 +74,7 @@ Gesendet wird am Ende jedes Bau- und Prüfschritts. Klappt das nicht, bleibt das
 ├── projekte.yml                                  Projekte mit Kennung, Repo, seit, Kit-Version
 ├── ereignisse/<projekt>/<JJJJ-MM>/<quelle>.jsonl  nur anhängen, eine Datei je Rechner oder Sitzung
 ├── github/<projekt>/<JJJJ-MM-TT>.json            Abzüge aus GitHub
+├── auswertungen/                                 ein Eintrag je Auswertung (Scheibe 8)
 └── schema.md                                     Version und Felder des Formats
 ```
 
@@ -101,6 +101,8 @@ Eine Zeile JSON je Ereignis. Erlaubt sind nur diese Felder, Text nur als Kennung
 
 Zahlen liegen zwischen 0 und 2^53 − 1. Pflicht sind `schema`, `zeit` und `ereignis`. `projekt` fehlt im Puffer und wird erst beim Senden eingesetzt. Kennungen haben höchstens 64 Zeichen und weder Leerzeichen noch Schrägstrich. Ein Modellname mit Schrägstrich wird deshalb weggelassen.
 
+`gate`, `urteil`, `sitzung` und die Zähler `werkzeugaufrufe`, `werkzeugfehler` und `abgelehnt` erlaubt der Prüfer, geschrieben werden sie nicht. Keine Kennzahl braucht sie.
+
 #### Abzüge aus GitHub
 
 Eine JSON-Datei je Projekt und Tag (UTC) mit `schema`, `projekt`, `stand`, `issues` und `prs`. Der erste Abzug enthält alles, spätere nur, was sich seither geändert hat. Je Nummer gilt der jüngste Eintrag. Ein zweiter Aufruf am selben Tag ergänzt die Datei. Leere Felder fehlen.
@@ -123,9 +125,9 @@ Titel, Texte, Kommentare, Branch-Namen, Kontonamen und eigene Labels eines Proje
 
 **Übernahme aus `usage.jsonl`.** Das lokale Protokoll enthält mehr, als gesendet werden darf. Beim Übertragen gilt: Aus dem Repo-Namen wird die Kennung aus `projekte.yml`. Ein Auftrag zählt nur über seine Issue-Nummer, frei vergebene Auftragsnamen (`--auftrag`) werden nicht übertragen. Begründungen und Ausgänge im Freitext werden auf Werte aus der festen Liste abgebildet oder weggelassen. Die lokale Datei bleibt, wie sie ist, denn die Obergrenzen je Auftrag rechnen mit ihr. Ältere Einträge holt `python3 .claude/fabrik/usage.py uebernehmen` in den Puffer, nur für das aktuelle Projekt. Doppel erkennt es an Zeitpunkt und Ereignisart, auch wenn die Ereignisse schon gesendet sind.
 
-## Das Werkzeug
+## Die Befehle
 
-Ein neuer Befehl `fabrik daten` im Kit, dazu `.claude/fabrik/daten.py` in jedem Projekt für die Ereignisse.
+`fabrik daten` im Kit, dazu `.claude/fabrik/daten.py` in jedem Projekt für die Ereignisse. Lagebild und Auswertung sind eigene Befehle.
 
 | Befehl | Aufgabe |
 | --- | --- |
@@ -133,42 +135,221 @@ Ein neuer Befehl `fabrik daten` im Kit, dazu `.claude/fabrik/daten.py` in jedem 
 | `fabrik daten status` | Was gesammelt wird, wohin, Größe des Puffers, letzter Versand, eingetragene Projekte |
 | `fabrik daten senden` | Puffer ins Daten-Repo schieben |
 | `fabrik daten sammeln` | Abzüge aus GitHub für alle eingetragenen Projekte. Projekte mit `daten: aus` im Hauptzweig werden übersprungen, nicht erreichbare gemeldet (Exitcode 1) |
-| `fabrik dashboard` | Lagebild und Auswertung über alle Projekte, siehe unten |
+| `fabrik lagebild` | Startet den kleinen lokalen Server, falls er nicht läuft, und öffnet das [Lagebild](#das-lagebild). Noch nicht gebaut |
+| `fabrik auswertung` | Rechnet die Kennzahlen und gibt sie als Text für die KI aus, siehe [Auswertung](#die-auswertung). Noch nicht gebaut |
+
+Einen Schalter gibt es nicht: Lagebild und Auswertung laufen nur, wenn sie jemand aufruft.
 
 `fabrik init` trägt das Projekt in `projekte.yml` ein, sobald ein Daten-Repo eingerichtet ist, außer bei `daten: aus` oder `--no-github`. Die Kennung ist der Repo-Name ohne Konto. Ist sie vergeben, bricht der Eintrag ab, und `--kennung` wählt eine andere.
 
 Vor jedem Senden fragt das Kit GitHub, ob das Daten-Repo privat ist. Ohne klares Ja geht nichts hinaus. Der Puffer wird erst nach dem Push geleert, Doppel erkennt das Kit an Zeitpunkt und Ereignisart. Zeilen, die der Prüfer ablehnt, bleiben lokal in `abgelehnt.jsonl` neben dem Puffer. `<quelle>` ist eine zufällige Kennung je Rechner, und Commits im Daten-Repo tragen feste, erfundene Autorenangaben. Das automatische Senden hat 30 Sekunden Zeit, danach versucht es der nächste Lauf erneut.
 
-Die Einstellungen liegen je Nutzer in `~/.config/fabrik/daten.yml`: Daten-Repo und ob das Dashboard eingeschaltet ist. Nichts davon steht im Kit-Repo oder im Projekt-Repo. So richtet jeder Nutzer das Kit mit eigenem Daten-Repo und eigenen Projekten ein.
+Die Einstellungen liegen je Nutzer in `~/.config/fabrik/daten.yml`: das Daten-Repo und die Kennung des Rechners. Nichts davon steht im Kit-Repo oder im Projekt-Repo. So richtet jeder Nutzer das Kit mit eigenem Daten-Repo und eigenen Projekten ein.
 
-## Das Dashboard
+## Das Lagebild
 
-Eingeschaltet wird es mit `fabrik dashboard einschalten`, ausgeschaltet entsprechend. Ein Board mit zwei Ansichten:
+Das Lagebild zeigt an und führt hin, es ändert selbst nichts. Es braucht kein Daten-Repo und funktioniert auch bei `daten: aus`. Alle Schwellen und Zeiten in diesem Abschnitt sind geschätzte Startwerte und müssen änderbar sein.
 
-**Lagebild jetzt.** Was gerade wo passiert, über alle Projekte aus `projekte.yml`:
+### Was es zeigt
 
-- offene Aufträge je Projekt nach Spalte: `Stapel`, `In Arbeit`, `Wartet auf dich`, dazu `Festgefahren`, `Vorfall` und `Dringend`
-- laufende PRs mit Stufe T0 bis T3, Prüfrunde und letztem Urteil
-- was dich braucht: Rückfragen bei T2/T3, `Wartet auf dich`, `Festgefahren`
-- Kontingent der Partner und von Claude, soweit bekannt
+Eine Liste nach Dringlichkeit, von oben nach unten. Jede Gruppe nennt ihre Anzahl, leere Gruppen entfallen.
 
-Quelle sind die Issues und PRs bei GitHub, gelesen mit `gh`, und der jüngste Kontingentstand aus dem Puffer.
+| Gruppe | Inhalt |
+| --- | --- |
+| **Gebraucht** | in dieser Reihenfolge: offener `Vorfall`, Wartendes mit `Dringend`, Sitzungen, die auf Antwort oder Freigabe warten (auch die Merge-Rückfrage bei T2/T3), `Festgefahren`, übriges `Wartet auf dich` |
+| **Nachsehen** | was vielleicht hängt, siehe unten |
+| **Läuft** | eine Zeile je Auftrag |
+| **Als Nächstes** | je Projekt, in dem nichts läuft und nichts auf den Product Owner wartet, genau ein Vorschlag: nächster Auftrag aus dem `Stapel` (`Dringend` vor dem ältesten), sonst ältestes `Konzept`, sonst älteste `Idee`. Dazu „Auswertung lohnt sich“ |
+| **Liegt lange** | eine Zeile je Projekt mit Anzahl und ältestem Eintrag: `Stapel` über 14 Tage, `Konzept` und `Idee` über 30 Tage |
 
-**Auswertung.** Die Kennzahlen oben, je Woche und je Projekt, die Liste der Aufträge mit Reibung und die Vergleiche für die Entscheidungen 1 und 2. Quelle ist das Daten-Repo.
+- Innerhalb einer Gruppe steht oben, was sich am längsten nicht bewegt hat.
+- **Nicht gebraucht** wird der Product Owner bei einem Halt am Nutzungslimit vor dem Reset, bei roter CI und bei `CHANGES` in Runde 1 oder 2. `Dringend` allein ist ein Vorrang, kein Warten.
+- **Nachsehen** heißt: Der Auftrag ist `In Arbeit`, und seine Sitzung ruht, ist von diesem Rechner verschwunden oder arbeitet seit 2 Stunden ohne Bewegung. So fallen auch Fragen auf, die eine Sitzung im Fließtext stellt.
+- **Sitzungen ohne Auftrag** erscheinen nur, wenn sie warten. Sitzungen außerhalb der eingetragenen Projekte erscheinen nicht.
+- **Kontingent** erscheint nur, wenn es etwas aufhält: welcher Dienst bis wann pausiert und welche Aufträge warten, soweit bekannt.
 
-**Technik.** Nur Python-Standardbibliothek. `fabrik dashboard` erzeugt auf Abruf eine eigenständige HTML-Datei mit dem Stand des Aufrufs, ohne externe Skripte, Schriften oder CDN. Eine Live-Ansicht mit einem Server nur auf `127.0.0.1` kommt später.
+### Aufbau der Seite
 
-**Diskretion.** Das Dashboard bleibt lokal, das Kit bietet kein Hosting. GitHub Pages ist auch aus einem privaten Repo öffentlich sichtbar, außer bei GitHub Enterprise mit privaten Pages. Das Kit legt die erzeugte Seite deshalb nie ins Daten-Repo und veröffentlicht sie nie. Hosting kommt erst in Frage, wenn es einen wirklich privaten Weg gibt.
+- **Überschrift:** ein Satz wie „4 Sachen brauchen dich“ oder „Gerade braucht dich nichts“, daneben der Stand mit Datum und Uhrzeit. Die Zahl steht auch im Fenstertitel, etwa „(4) Lagebild“.
+- **Hinweiszeile** nur bei Bedarf: eine Quelle ist nicht lesbar, oder das Kontingent hält etwas auf.
+- **Zeile:** links das Projekt, in der Mitte Titel und Erklärung, rechts „Letzte Aktivität vor …“. Der Name der Sitzung steht immer dabei, Links zu Issue und PR klein daneben.
+- **Gebraucht** nennt Art, Grund und was zu tun ist. Steht die Frage, der Vorschlag oder das zu prüfende Kriterium bei GitHub, erscheint es im Wortlaut. Dafür bekommen Abnahme-Kommentar und Vorfall-Issue eine feste Zeile. Fragen aus der Sitzung selbst werden nicht ausgelesen, dort steht nur, dass es eine gibt.
+- **Läuft** zeigt den Schritt als Balken und Wort, den Teil, die Prüfrunde ab Runde 2, bei T2/T3 „braucht später deine Freigabe“ und welcher Agent mit welchem Modell gerade arbeitet. Gezeigt wird, wer die Arbeit macht, nicht wer sie beauftragt hat. Unbekanntes heißt „Modell unbekannt“. Tokens, Commits, einzelne Urteile und CI-Details bleiben draußen.
+- **Alltagssprache:** „Teil 2 von 3“ statt Scheibe, „automatische Tests“ statt CI, „wird geprüft“ statt prüft, „Änderung in den Hauptzweig übernehmen?“ statt Merge.
+
+[Entwurf mit erfundenen Projekten](https://github.com/vtl7/factory-kit/tree/prototype/lagebild/docs/prototypen/lagebild), Wegwerfcode.
+
+### Woher die Angaben kommen
+
+GitHub sagt, wie es um den **Auftrag** steht, der Rechner, was die **Sitzung** tut. Keine Quelle überschreibt die andere. Einen eigenen Hook dafür gibt es nicht.
+
+**Schritt,** nur aus GitHub und damit auch für Cloud-Sitzungen:
+
+| Lage bei GitHub | Schritt |
+| --- | --- |
+| kein PR, letztes Urteil `CHANGES` oder weitere Scheiben offen | baut |
+| neuer Stand gepusht, noch kein Urteil dazu | prüft |
+| `APPROVE` für den ganzen PR, noch nicht gemergt | CI |
+| gemergt, Issue noch offen | Abnahme |
+
+Die Scheibe steht im letzten Prüfurteil. Vor dem ersten Urteil meldet sie das Bau-Skript lokal. Ist sie unbekannt, bleibt das Feld leer.
+
+**Neutrales Format,** damit andere Agenten später dazukommen können. Gebaut wird vorerst nur der Adapter für Claude Code. Beide Teile sind über Agent und Sitzungskennung verbunden:
+
+| Teil | Wer schreibt | Felder |
+| --- | --- | --- |
+| **Zuordnung,** lokal gespeichert | Kit-Skripte bei jedem Aufruf | Agent, Sitzung, Projekt, Auftrag, Scheibe, letzter Aufruf, ausführender Agent und sein Modell |
+| **Zustand,** bei jeder Abfrage frisch, nie gespeichert | Adapter des Agenten | Agent, Sitzung, Name der Sitzung, Ordner, Zustand |
+
+- **Zustände:** `arbeitet`, `wartet auf Antwort`, `wartet auf Freigabe`, `ruht`, `unbekannt`. „Fertig“ gibt es nicht: Ob ein Auftrag fertig ist, weiß GitHub.
+- **Adapter für Claude Code:** `claude agents --json --all`, der dokumentierte Abfrageweg, siehe [Recherche](https://github.com/vtl7/factory-kit/blob/research/sitzungszustaende/docs/recherche/sitzungszustaende.md).
+- **Ohne Zuordnung** hilft der Branch-Name `fabrik/N-kurzname`. Ist beides unklar, heißt es „ohne Auftrag“, geraten wird nicht.
+- **Aufräumen:** Die Zuordnung wird gelöscht, wenn der Auftrag geschlossen ist, nicht nach Alter.
+- **Leitstand:** Die Kit-Skripte merken sich je Projekt, welche Sitzung der Leitstand ist, unabhängig von einem Auftrag, bis eine neue ihn ablöst.
+- **Modell:** Beim Partner kennen es die Kit-Skripte. Bei Claude schreibt es der vorhandene Stufen-Hook mit. Das Mitschreiben darf die Sperre nie beeinflussen.
+- **Projekte:** eine eigene lokale Liste, die `fabrik init` füllt. Einträge aus `projekte.yml` werden einmal übernommen. Zu welchem Projekt eine Sitzung gehört, folgt aus ihrem Ordner über Git.
+
+### Wenn sich die Quellen widersprechen
+
+Es zählt, ob Arbeit stillsteht:
+
+- `Wartet auf dich` oder `Festgefahren`, aber die Sitzung arbeitet: „Läuft“. Hört sie auf, wieder „Gebraucht“.
+- Offener `Vorfall`: immer „Gebraucht“.
+- Auftrag noch im `Stapel`, aber eine Sitzung arbeitet daran: „Läuft“.
+- Issue geschlossen, Sitzung noch offen: erscheint nur, wenn sie wartet.
+- Mehrere Sitzungen an einem Auftrag: „wartet“ vor „arbeitet“ vor „ruht“.
+- Nie eine Sitzung auf diesem Rechner bekannt, etwa in der Cloud: „Läuft“ mit dem Zusatz „nicht auf diesem Rechner“, nach 2 Stunden ohne Bewegung „Nachsehen“.
+
+### Was ein Klick tut
+
+Der Product Owner chattet, antwortet und gibt immer in der echten Sitzung frei. Ein Freigabeknopf im Lagebild liefe am Stufen-Hook vorbei. So bleiben die Sperren für T0 bis T3 unverändert, und es gibt sie nur einmal.
+
+| Lage | Ziel |
+| --- | --- |
+| eine Sitzung wartet auf Antwort oder Freigabe | diese Sitzung |
+| `Festgefahren`, `Vorfall` oder `Wartet auf dich`, ohne dass eine Sitzung wartet, auch wenn die Bau-Sitzung noch offen ist | Leitstand des Projekts |
+| „Nachsehen“ und „Läuft“ | die Bau-Sitzung, solange sie auf diesem Rechner vorhanden ist |
+| die Bau-Sitzung ist nicht auf diesem Rechner | Issue oder PR bei GitHub |
+| Vorschlag unter „Als Nächstes“ | Leitstand des Projekts |
+| „Auswertung lohnt sich“ | neue Sitzung im Ordner des Kits |
+
+Führt der Klick zum Leitstand, liegt ein passender Satz in der Zwischenablage, etwa „Starte Auftrag #33“. Ist kein Leitstand bekannt, öffnet sich eine neue Sitzung im Projekt, und der Satz steht schon da. Abgeschickt wird immer vom Product Owner.
+
+### Technik
+
+- **Server:** nur Python-Standardbibliothek, nur auf `127.0.0.1`, ohne externe Skripte, Schriften oder CDN. Er startet beim Öffnen des Lagebilds. War 30 Minuten lang keine Seite offen, beendet er sich, Ruhezustand zählt nicht mit. Ein zweites Öffnen nutzt den laufenden Server. Kein Start beim Anmelden, kein Dauerdienst.
+- **Aktualisierung:** Sitzungen alle 10 Sekunden, GitHub jede Minute mit bedingten Abfragen (`ETag`), dazu ein Knopf „Jetzt aktualisieren“. Nach dem Ruhezustand sofort. Ohne offene Seite wird nichts abgefragt.
+- **Klick:** Die Seite meldet ihn an den Server, und der öffnet den Link. Direkte `claude://`-Links lässt der Browser-Bereich der Claude-App nicht durch. Der Server öffnet nur Links, die er selbst kennt, und lehnt fremde Anfragen ab. Für eine Sitzung ist das `claude://resume?session=<Kennung>`, für eine neue `claude://code/new?folder=…&q=…`.
+- **Platz in der App:** Eine geöffnete Sitzung ersetzt die bisherige Ansicht. Sichtbar bleibt das Lagebild in einem eigenen Fenster.
+- **Keine Benachrichtigung.** Die Claude-App meldet selbst, wenn eine Sitzung wartet.
+
+**Alter und Ausfall.** Gezeigt wird, was da ist, und oben steht, was fehlt:
+
+| Lage | Was man sieht |
+| --- | --- |
+| Sitzungen älter als 1 Minute oder GitHub älter als 5 Minuten | Hinweis mit Quelle und Uhrzeit, Überschrift „Mindestens …“, nie „Gerade braucht dich nichts“ |
+| GitHub oder ein Projekt nicht lesbar | letzter Stand mit Uhrzeit, bis zu 1 Stunde. Danach nur noch wartende Sitzungen, mit Hinweis |
+| Abfrage der Sitzungen antwortet nicht | nach 1 Minute verschwindet ihr Zustand. Die Aufträge bleiben, ohne den Hinweis auf eine fehlende Sitzung |
+| Server läuft nicht mehr | Die Seite wird blass, oben steht „Das Lagebild läuft nicht mehr, Stand von …“ und wie man es wieder öffnet. Die Zahl im Fenstertitel verschwindet |
+
+Der letzte Stand liegt nur im Arbeitsspeicher des Servers, nie in einer Datei.
+
+**Kein Hosting.** Das Lagebild bleibt auf dem Rechner. Das Kit legt die Seite nie ins Daten-Repo und veröffentlicht sie nie.
+
+## Die Auswertung
+
+Der Product Owner startet sie, ein Skript rechnet, die KI deutet. Geändert wird nur nach seinem Ja und über einen normalen Auftrag.
+
+### Start
+
+- Gestartet wird sie in einer Sitzung im Ordner des Kits, nie nach Zeitplan und nie von selbst. Dort gelten die Regeln zur Diskretion, und dort liegt die private Wortliste. Ein Skill im Kit-Repo führt durch den Ablauf, in die Projekte wird er nicht kopiert.
+- Das Lagebild zeigt „Auswertung lohnt sich“, sobald seit der letzten Auswertung 10 Aufträge abgeschlossen sind. Startwert, änderbar.
+- Ohne Daten-Repo gibt es weder Auswertung noch Hinweis.
+
+### Kennzahlen
+
+Fünf, gezählt je abgeschlossenem Auftrag:
+
+| Kennzahl | Zeigt | Quelle |
+| --- | --- | --- |
+| Nachbesserungsrunden: Anteil ohne Runde, dazu der Durchschnitt | Qualität von Auftragsblatt und Bau | Prüfurteile |
+| Anteil ohne Eingriff des Product Owners | Selbstständigkeit | Issues |
+| Anteil mit `Festgefahren`, `Vorfall` oder Rücknahme | Schaden | Issues, PRs |
+| Dauer vom Beginn des Baus bis zum Merge, nur Median | Tempo | Ereignisse, GitHub |
+| Verbrauch des Partners und Halte am Nutzungslimit | Kosten | Ereignisse |
+
+- **Je Aufstellung:** So werden auch neue oder schwächere Modelle getrennt sichtbar. Das ist ein Anhaltspunkt, keine Rangliste, denn im Alltag bekommt jede Aufstellung andere Aufträge. Ob ein Modell besser ist oder die Prüfung über Kreuz sich lohnt, lässt sich daraus nicht sicher ablesen.
+- **Vorher und Nachher** trennt ein Wechsel der Aufstellung oder ein umgesetzter Vorschlag, nicht jede Kit-Version. Die Mischung aus Größe und Risikostufe steht neben jedem Vergleich.
+- **Unsicherheit:** Jede Zahl steht mit ihrer Fallzahl da, jeder Anteil mit seiner Unsicherheit, berechnet mit einem Verfahren für kleine Fallzahlen, etwa dem Wilson-Intervall. „Besser“ oder „schlechter“ steht nur bei deutlichem Unterschied, sonst „nicht zu unterscheiden“. Rechenbeispiel: 6 von 10 gegen 9 von 10 kann noch Zufall sein.
+
+### Ablauf
+
+1. `fabrik auswertung` rechnet und gibt kompakten Text mit festen Tabellen aus, dazu die auffälligen Aufträge mit Nummer. Die KI rechnet nicht selbst, liest aber bei diesen Aufträgen nach.
+2. Zuerst kommen die früheren Vorschläge: geholfen, nicht geholfen oder nicht zu unterscheiden. Hat etwas nicht geholfen, darf die KI die Rücknahme vorschlagen.
+3. Der Product Owner bekommt im Chat eine kurze Antwort: was auffällt, was unklar ist und höchstens drei Vorschläge. Jeder nennt die Beobachtung mit Fallzahl, die vermutete Ursache, die Änderung und woran man später sieht, ob sie geholfen hat. „Nichts zu ändern“ ist ein gültiges Ergebnis. Die vollständigen Tabellen gibt es auf Nachfrage.
+4. Nach seinem Ja geht jeder Vorschlag seinen Weg:
+
+| Ursache | Ziel | Weg |
+| --- | --- | --- |
+| nur ein Projekt betroffen | `AGENTS.md` oder `.fabrik/fabrik.yml` dort | fertiger Satz für den Leitstand des Projekts, der das Issue anlegt |
+| Modell oder Stufe passt nicht | Einstellung des Partners auf dem Rechner | Product Owner bestätigt die Änderung |
+| mehrere Projekte betroffen | Kit | Issue im Kit-Repo |
+
+Die Auswertung selbst ändert nichts an Projekten. Automatisch gemeldet wird nie etwas.
+
+### Vom privaten Befund ins öffentliche Kit
+
+- Öffentlich steht nur die allgemeine Regel mit Begründung, ohne Zahlen und ohne Hinweis auf Projekte. Erfundenes Beispiel: „Der Skill `auftrag` soll unklare Kriterien vor dem Bau nachfragen, weil sie sonst zu zusätzlichen Prüfrunden führen.“
+- Vor dem Anlegen sieht der Product Owner den genauen Text und gibt ihn frei.
+- Ein Skript prüft den Text gegen die private Wortliste. Es findet nur bekannte Begriffe und ersetzt den Blick des Product Owners nicht.
+
+### Gedächtnis
+
+Der Bericht wird nicht gespeichert, das Skript kann die Zahlen neu berechnen. Im privaten Daten-Repo bleibt je Auswertung ein Eintrag ohne Freitext, auch wenn es keinen Vorschlag gab:
+
+| Teil | Felder |
+| --- | --- |
+| Auswertung | Zeitpunkt, Liste der Vorschläge (darf leer sein) |
+| Vorschlag | Kennzahl, betroffener Teil der Fabrik, Ziel (Kit, Rechner oder Kennung des Projekts), angenommen oder abgelehnt, Issue-Nummer |
+
+Der Zeitpunkt sagt dem Lagebild, ab wann es neu zählt. Die Vorschläge verhindern, dass Abgelehntes immer wiederkommt. Fehlt bei einem angenommenen Vorschlag für ein Projekt noch die Issue-Nummer, fragt die nächste Auswertung danach.
 
 ## Scheiben
 
-1. **Ereignisformat und Puffer:** Prüfer für das Format, `usage.py` schreibt in den Puffer, das bestehende `usage.jsonl` wird übernommen. Gebaut.
-2. **Daten-Repo:** `einrichten`, `senden`, `status`, Eintrag durch `fabrik init`, Sperre bei öffentlichem Repo. Gebaut.
-3. **GitHub-Abzüge:** `sammeln` für Urteile, Issues, PRs, Reverts, Eingriffe und die Puffer-Kommentare aus Cloud-Sitzungen. Gebaut.
-4. **Dashboard:** Lagebild über alle Projekte, dann Auswertung mit den Kennzahlen für die Entscheidungen 1 und 2 und der Reibungsliste.
-5. **Sitzungszählwerte:** Zählwerte aus den Verläufen von Claude und Partner, verknüpft mit PR und Issue.
+Gebaut:
 
-Später: Modell als Richter für auffällige Aufträge, ein fester Satz von Wiederholungsaufträgen für den nächsten Modellwechsel, freiwillige Bewertung einer Lieferung.
+1. **Ereignisformat und Puffer:** Prüfer für das Format, `usage.py` schreibt in den Puffer, das bestehende `usage.jsonl` wird übernommen.
+2. **Daten-Repo:** `einrichten`, `senden`, `status`, Eintrag durch `fabrik init`, Sperre bei öffentlichem Repo.
+3. **GitHub-Abzüge:** `sammeln` für Urteile, Issues, PRs, Reverts, Eingriffe und die Puffer-Kommentare aus Cloud-Sitzungen.
+
+Noch zu bauen, in dieser Reihenfolge. Jede Scheibe nützt für sich:
+
+4. **Lagebild: sehen.** `fabrik lagebild` mit Server, laufender Aktualisierung und allen Zuständen bei Alter und Ausfall. Lokale Projektliste, Adapter für Claude Code, Zuordnung über den Branch-Namen. Gruppen „Gebraucht“ und „Läuft“, mit Schritt, Name der Sitzung und Links zu GitHub. Ruht eine Sitzung oder fehlt sie, steht das bis Scheibe 5 in ihrer Zeile unter „Läuft“.
+5. **Lagebild: hinführen.** Die Kit-Skripte schreiben Zuordnung, Scheibe, Agent, Modell und Leitstand mit. Der Klick öffnet Sitzung oder Leitstand. Dazu die Gruppe „Nachsehen“. Mit dieser Scheibe wird in `KONZEPT.md` der Satz „Nur dort schreibt der Product Owner“ geändert, sinngemäß: Aufträge gibt er im Leitstand, Rückfragen beantwortet er in der Sitzung, die sie stellt.
+6. **Fehlende Daten.** Modell von Claude, Beginn des Baus und verlässliche Größe kommen in die Sammlung. Sie steht vor Scheibe 7, weil diese Angaben bei jedem Auftrag fehlen, der vorher läuft.
+7. **Lagebild: vorausschauen.** „Als Nächstes“, „Liegt lange“, Halt am Kontingent und die Frage an den Product Owner im Wortlaut, mit der festen Zeile in Abnahme-Kommentar und Vorfall-Issue.
+8. **Auswertung.** `fabrik auswertung` mit Kennzahlen, Unsicherheit und auffälligen Aufträgen, der Skill dazu, die Einträge im Daten-Repo, die Prüfung gegen die Wortliste und die Zeile „Auswertung lohnt sich“ im Lagebild.
+
+Die Scheiben 5 und 6 ändern Skripte in den Projekten und wirken dort erst nach dem nächsten `fabrik init`.
+
+### Vor dem Bau zu prüfen
+
+Ein kurzer Versuch mit eigenen Testsitzungen, bevor das Auftragsblatt bestätigt wird:
+
+| Scheibe | Offen |
+| --- | --- |
+| 4 | Erscheinen geplante Aufgaben und kopflose Läufe in `claude agents --json`? |
+| 4 | Was zeigt die Abfrage nach geschlossenem Fenster oder beendeter App, und was bei einer Planfreigabe? |
+| 4 | Wie kommt die Seite mit möglichst wenig Handgriffen in die Claude-App? Läuft der Server weiter, wenn die Sitzung endet, aus der er gestartet wurde? Klappt es nicht, öffnet sich die Seite im normalen Browser |
+| 4 | Aktualisiert sich die Seite auch, wenn sie im Hintergrund liegt? |
+| 5 | Öffnet `claude://resume` die Sitzung auch über den Klick auf der Seite? Geprüft ist dieser Link bisher nur direkt über macOS |
+| 5 | Klappen Kopieren und Öffnen mit demselben Klick, und steht der Satz in der neuen Sitzung wirklich schon im Eingabefeld? |
+| 5 | Was passiert beim Klick auf eine laufende Sitzung aus dem Terminal? |
+| 5 | Liefert die installierte Version das Modell an den Stufen-Hook (laut Doku ab 2.1.345), auch bei Subagenten? |
+| 5 | Woran erkennt ein Kit-Skript sicher, dass es im Leitstand läuft? |
+| 6 | Woher kommen Modell und Baubeginn in Cloud-Sitzungen? |
+
+Später: freiwillige Bewertung einer Lieferung, Benachrichtigung bei neuen Einträgen, die nur bei GitHub stehen, Adapter für andere Agenten.
 
 ## Grenzen
 
@@ -176,9 +357,14 @@ Später: Modell als Richter für auffällige Aufträge, ein fester Satz von Wied
 - Endet eine Cloud-Sitzung, ohne ihren Puffer als Kommentar abzulegen, gehen dessen Ereignisse verloren. Bei öffentlichen Projekt-Repos zählen aus der Cloud nur die Daten bei GitHub.
 - Die Kommentare mit dem Puffer stehen am Issue, bis `sammeln` sie überträgt. Sie enthalten nur Zählwerte und Kennungen, sind für alle mit Lesezugriff auf das private Projekt-Repo aber sichtbar.
 - `daten: aus` stoppt neue Ereignisse. Was vorher im Puffer eines eingetragenen Projekts lag, kann ein anderes Projekt auf demselben Rechner noch mitsenden.
-- Sitzungsverläufe gibt es nur, solange die jeweilige CLI sie aufhebt.
 - Eine Änderung an den Sammelskripten erreicht ein Projekt erst mit dem nächsten `fabrik init`.
-- Vergleiche zwischen Prüfern taugen nur bei vergleichbaren Aufträgen. Der Bericht zeigt deshalb immer Größe und Stufe mit.
+- Bei wenigen Fällen ist Vorher/Nachher ein Hinweis, kein Beweis, und wird auch so benannt.
+- Cloud-Sitzungen sieht das Lagebild nur über den Stand bei GitHub.
+- Eine Frage im Fließtext sieht aus wie eine ruhende Sitzung und steht deshalb unter „Nachsehen“, nicht unter „Gebraucht“.
+- Wie lange eine Sitzung schon wartet, ist nicht genau bekannt. Gerade beendete Züge und wieder aufgenommene alte Sitzungen können kurz falsch unter „Nachsehen“ stehen.
+- Die Links in die Claude-App sind nicht dokumentiert und nur auf dem Mac ausprobiert. Sie können sich mit einem Update ändern. Deshalb steht der Name der Sitzung immer dabei.
+- Ein neuer `Vorfall` meldet sich nicht von selbst, er erscheint nur im geöffneten Lagebild.
+- Nach einem Neustart des Rechners muss das Lagebild einmal neu geöffnet werden.
 
 ## Entscheidungen
 
@@ -186,15 +372,19 @@ Entschieden am 29. November 2026:
 
 1. **Sammelstelle:** ein eigenes privates Daten-Repo je Nutzer.
 2. **Für wen:** eine Funktion für alle Nutzer des Kits, jeder sammelt nur für sich.
-3. **Lagebild auf Abruf:** `fabrik dashboard` erzeugt die Seite mit dem Stand des Aufrufs. Live später.
-4. **Kein Hosting:** Das Dashboard bleibt lokal.
-5. **Cloud-Sitzungen:** Puffer als Issue-Kommentar mit festem Präfix, abgeholt von `sammeln`. Bei öffentlichen Projekt-Repos kein Kommentar, nur die Daten bei GitHub zählen.
+3. **Kein Hosting:** Das Lagebild bleibt lokal.
+4. **Cloud-Sitzungen:** Puffer als Issue-Kommentar mit festem Präfix, abgeholt von `sammeln`. Bei öffentlichen Projekt-Repos kein Kommentar, nur die Daten bei GitHub zählen.
 
-Entschieden am 22. Dezember 2026:
+Entschieden vom 28. bis 30. Dezember 2026, Begründungen in den Tickets unter der [Karte](https://github.com/vtl7/factory-kit/issues/43):
 
-6. **Zuerst zwei Fragen:** Welches Modell und welche Stufe passt je Rolle, und prüft Claude allein schlechter als über Kreuz?
-7. **Sitzungsverläufe:** nur Zählwerte, keine Gesprächstexte.
-8. **Reibung:** zuerst nur aus festen Signalen. Ein Modell als Richter kommt später und nur für auffällige Aufträge.
+5. **Zwei Werkzeuge statt eines Dashboards:** Lagebild für den Product Owner, Auswertung für die KI. Zwei Befehle, kein Schalter.
+6. **Lagebild live,** solange es offen ist, über einen kleinen Server, der sich selbst beendet.
+7. **Anzeigen und hinführen, nicht handeln:** Geantwortet und freigegeben wird nur in der echten Sitzung.
+8. **GitHub kennt den Auftrag, der Rechner die Sitzung.** Kein zusätzlicher Hook.
+9. **Fünf Kennzahlen je Aufstellung,** mit Unsicherheit und ohne Rangliste. Keine Zählwerte aus Sitzungsverläufen.
+10. **Keine Modellprobe:** Ein fester Satz eigener Aufgaben für jede Aufstellung wäre verlässlicher, wird aber nicht gebaut.
+11. **Auswertung im Ordner des Kits:** Für Projekte liefert sie nur einen Satz für den Leitstand, Issues legt sie nur im Kit an.
+12. **Jede Auswertung hinterlässt einen Eintrag,** auch ohne Vorschlag.
 
 ## Quellen
 
@@ -202,5 +392,7 @@ Alle öffentlich. Übernommen sind nur Ideen, kein Code.
 
 - **V1:** Armin Ronacher, Vortrag über die Auswertung eines Jahres eigener Agenten-Sitzungen: Korrekturen, Abbrüche, Laufdauer, Werkzeug-Mix. Kernaussage: Jedes Modell ändert das Verhalten, und das sieht nur, wer misst. <https://www.youtube.com/watch?v=JNexz3Tbiu8>
 - **V2:** Dex Horthy, Vortrag über Software-Fabriken, die mit der Zeit dazulernen: alles bewerten, aus vergangenen Sitzungen lernen. <https://www.youtube.com/watch?v=-NFMsM2y0Vk>
-- **Reibungssignale und Auswertung:** Produktseiten von Factory zu Signals und Analytics. Die Zahlen dort sind Werbeaussagen. <https://factory.com/news/factory-signals>, <https://factory.com/product/analytics>
+- **Signale und Auswertung:** Produktseiten von Factory zu Signals und Analytics. Die Zahlen dort sind Werbeaussagen. <https://factory.com/news/factory-signals>, <https://factory.com/product/analytics>
 - **Ergebnisse statt Ausstoß:** <https://slopmanifesto.com/>
+- **Vergleiche mit wenigen Fällen:** Modelle vergleicht man an denselben Aufgaben, und übliche Fehlerbalken sind bei kleinen Fallzahlen zu eng. <https://arxiv.org/html/2411.00640v1>, <https://arxiv.org/abs/2503.01747>
+- **Tempo und Schaden:** Kennzahlen von DORA. Runden, Eingriffe und Verbrauch sind daraus nicht belegt, sondern für die Fabrik abgeleitet. <https://dora.dev/guides/dora-metrics-four-keys/>
