@@ -10,7 +10,7 @@ Solange die Hauptnummer 0 ist, kann jede Nebenversion (0.x) Inkompatibles mitbri
 
 ### Hinzugefügt
 
-- Lesende Auswertung des Daten-Repos mit Auftragskennzahlen, Vergleichen und Markdown-Bericht.
+- Auswertung des privaten Daten-Repos mit Auftragskennzahlen, Vergleichen, Einträgen, Issue-Nachtrag und Wortprüfung.
 
 ### Geändert
 

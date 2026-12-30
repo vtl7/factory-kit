@@ -1,9 +1,11 @@
 """Lesende Auswertung des privaten Daten-Repos."""
 import json
 import math
+import os
+import re
 import statistics
 import sys
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'fabrik'))
@@ -11,6 +13,9 @@ import daten
 import events
 import snapshots
 import fabrik_lib as lib
+import usage
+
+WORTHWHILE_JOBS = 10
 
 METRICS = ('runden', 'eingriffe', 'schaden', 'dauer', 'verbrauch')
 PARTS = ('auftrag', 'bauen', 'pruefen', 'abnahme', 'gate', 'risiko', 'stufen_hook',
@@ -49,12 +54,14 @@ def merge_snapshots(rows):
     return issues, prs
 
 
-def load(limit=daten.MANUAL_LIMIT_S):
+def load(limit=daten.MANUAL_LIMIT_S, wait=True):
     settings = daten.load_settings()
     if not settings:
         raise lib.FabrikError('Kein Daten-Repo eingerichtet. Erst fabrik daten einrichten ausführen.')
     store = daten.Store(settings[0], limit)
-    with daten.store_lock(True):
+    with daten.store_lock(wait) as locked:
+        if not locked:
+            return None
         if not store.sync():
             raise lib.FabrikError('Das Daten-Repo ist leer. Erst fabrik daten einrichten ausführen.')
         store.check_schema()
@@ -69,7 +76,7 @@ def load(limit=daten.MANUAL_LIMIT_S):
                     if row['projekt'] != project:
                         raise lib.FabrikError('Abzug gehört zu einem anderen Projekt.')
                     rows.append(row)
-                except (ValueError, OSError, lib.FabrikError):
+                except (ValueError, OSError, RecursionError, lib.FabrikError):
                     data['invalid'] += 1
             data['snapshots'][project] = rows
             seen, gathered = set(), []
@@ -97,7 +104,7 @@ def load(limit=daten.MANUAL_LIMIT_S):
                 row = json.loads(path.read_text(encoding='utf-8'))
                 check_entry(row)
                 data['entries'].append((path.stem, row))
-            except (ValueError, OSError, lib.FabrikError):
+            except (ValueError, OSError, RecursionError, lib.FabrikError):
                 data['invalid'] += 1
     return data
 
@@ -120,7 +127,8 @@ def orders(project, issues, prs, rows):
             continue
         numbers = {pr['nummer'] for pr in related}
         own = [r for r in rows if r.get('issue') == number or r.get('pr') in numbers]
-        verdicts = [v for pr in related for v in pr.get('urteile', [])]
+        active = [pr for pr in related if not pr.get('revert')]
+        verdicts = [v for pr in active for v in pr.get('urteile', [])]
         rounds = sum(v['urteil'] in ('CHANGES', 'ESCALATE') for v in verdicts) if verdicts else None
         reasons = []
         labels = issue.get('labels', [])
@@ -132,7 +140,7 @@ def orders(project, issues, prs, rows):
             reasons.append('Rücknahme')
         starts = [stamp(r['zeit']) for r in own if r.get('ereignis') == 'lauf_start' and r.get('rolle') == 'bauen' and r.get('issue') == number]
         build_start = min(starts) if starts else None
-        merges = [stamp(pr['gemergt']) for pr in related if pr.get('gemergt')]
+        merges = [stamp(pr['gemergt']) for pr in active if pr.get('gemergt')]
         merged = max(merges) if merges else None
         duration = (merged - build_start).total_seconds() if build_start and merged and merged >= build_start else None
         builders, build_names = _team(own, 'bauen', [name for pr in related for name in pr.get('gebaut_von', [])])
@@ -237,7 +245,7 @@ def _judgment(before, after, name):
     direction = compare(*counts(before), *counts(after))
     if direction is None:
         return 'nicht zu unterscheiden'
-    return 'geholfen' if (direction == 'höher') == (name != 'schaden') else 'nicht geholfen'
+    return 'besser' if (direction == 'höher') == (name != 'schaden') else 'schlechter'
 
 
 def _mix(values):
@@ -269,17 +277,40 @@ def _split(values, cut, exclude=None):
     return before, after, unknown
 
 
+def _all_orders(data):
+    all_orders, issues_by_project = [], {}
+    for project in data['projects']:
+        issues, prs = merge_snapshots(data['snapshots'].get(project, []))
+        issues_by_project[project] = issues
+        all_orders.extend(orders(project, issues, prs, data['events'].get(project, [])))
+    return all_orders, issues_by_project
+
+
+def _recent_orders(data, all_orders=None):
+    if all_orders is None:
+        all_orders, _ = _all_orders(data)
+    last = max((stamp(row['zeit']) for _, row in data['entries']), default=None)
+    return [o for o in all_orders if last is None or stamp(o['issue']['geschlossen']) > last], last
+
+
+def closed_jobs_since_last_evaluation(limit=daten.AUTO_LIMIT_S):
+    if not daten.load_settings():
+        return None
+    try:
+        data = load(limit, wait=False)
+    except lib.FabrikError as exc:
+        if 'leer' in str(exc):
+            return None
+        raise
+    return len(_recent_orders(data)[0]) if data is not None else None
+
+
 def report(data, kit_repo=None):
     projects = data['projects']
     snapshots_by_project = data['snapshots']
     entries = sorted(data['entries'], key=lambda item: item[1]['zeit'])
-    all_orders, issues_by_project = [], {}
-    for project in projects:
-        issues, prs = merge_snapshots(snapshots_by_project.get(project, []))
-        issues_by_project[project] = issues
-        all_orders += orders(project, issues, prs, data['events'].get(project, []))
-    last = max((stamp(row['zeit']) for _, row in entries), default=None)
-    recent = [o for o in all_orders if last is None or stamp(o['issue']['geschlossen']) > last]
+    all_orders, issues_by_project = _all_orders(data)
+    recent, last = _recent_orders(data, all_orders)
     lines = ['# Auswertung', '', '%d abgeschlossene Aufträge; seit der letzten Auswertung (%s): %d.' % (
         len(all_orders), last.date().isoformat() if last else 'noch keine Auswertung', len(recent))]
     for project in projects:
@@ -316,8 +347,9 @@ def report(data, kit_repo=None):
             unknown = 0
             if cut:
                 scope = [o for o in all_orders if target in ('kit', 'rechner') or o['project'] == target]
-                before, after, unknown = _split(scope, cut, (target, issue_number) if target not in ('kit', 'rechner') else None)
-                status = _judgment(before, after, proposal['kennzahl'])
+                before, after, unknown = _split(scope, cut, (project, issue_number) if target != 'rechner' else None)
+                judgment = _judgment(before, after, proposal['kennzahl'])
+                status = {'besser': 'geholfen', 'schlechter': 'nicht geholfen'}.get(judgment, judgment)
             proposal_rows.append((entry['zeit'][:10], proposal['kennzahl'], proposal['teil'], target,
                                   proposal['entscheidung'], issue_number if issue_number is not None else '–',
                                   _metric(before, proposal['kennzahl']) if cut else '–',
@@ -369,13 +401,14 @@ def report(data, kit_repo=None):
         if changes:
             changed_rows = []
             for cut, key, old, new in sorted(changes, reverse=True)[:3]:
-                def uses(order, model):
-                    return any(row.get('rolle') == key[0] and row.get('hersteller') == key[1]
-                               and row.get('stufe') == key[2] and row.get('modell') == model
-                               for row in order['events'])
-                before = [order for order in all_orders if uses(order, old) and order['build_start'] and order['build_start'] < cut]
-                after = [order for order in all_orders if uses(order, new) and order['build_start'] and order['build_start'] >= cut]
-                unknown = sum(uses(order, old) or uses(order, new) for order in all_orders if order['build_start'] is None)
+                def assignment(order):
+                    matching = [row for row in order['events'] if row.get('rolle') == key[0]
+                                and row.get('hersteller') == key[1] and row.get('stufe') == key[2]
+                                and row.get('modell')]
+                    return (stamp(min(row['zeit'] for row in matching)), {row['modell'] for row in matching}) if matching else (None, set())
+                before = [order for order in all_orders if assignment(order)[1] == {old} and assignment(order)[0] < cut]
+                after = [order for order in all_orders if assignment(order)[1] == {new} and assignment(order)[0] >= cut]
+                unknown = len(all_orders) - len(before) - len(after)
                 changed_rows.append((cut.date(), ' / '.join(filter(None, key)), old + ' -> ' + new,
                                      *(_metric(before, m) + ' / ' + _metric(after, m) + ' / ' + _judgment(before, after, m) for m in ('runden', 'eingriffe', 'schaden')),
                                      _duration(before) + ' / ' + _duration(after), _mix(before) + ' / ' + _mix(after), unknown))
@@ -407,3 +440,152 @@ def report(data, kit_repo=None):
     if open_rows:
         lines += ['', '## Offen', '', _table(('Eintrag', 'Vorschlag', 'Befehl'), open_rows)]
     return '\n'.join(map(str, lines)).rstrip() + '\n'
+
+
+def add_entry(proposals, now=None):
+    now = now or datetime.now(timezone.utc)
+    entry = {'schema': 1, 'zeit': now.isoformat(), 'vorschlaege': proposals}
+    check_entry(entry)
+    settings = daten.load_settings()
+    if not settings:
+        raise lib.FabrikError('Kein Daten-Repo eingerichtet.')
+    store = daten.Store(settings[0], daten.MANUAL_LIMIT_S)
+    def change():
+        projects = store.projects()
+        if any(row['ziel'] not in ('kit', 'rechner') and row['ziel'] not in projects for row in proposals):
+            raise lib.FabrikError('Unbekannte Projektkennung.')
+        folder = store.clone / 'auswertungen'
+        folder.mkdir(exist_ok=True)
+        base = now.astimezone(timezone.utc).strftime('%Y-%m-%dT%H%M%SZ')
+        name = base
+        suffix = 2
+        while (folder / (name + '.json')).exists():
+            name = '%s-%d' % (base, suffix)
+            suffix += 1
+        (folder / (name + '.json')).write_text(json.dumps(entry, ensure_ascii=False) + '\n', encoding='utf-8')
+        return name
+    with daten.store_lock(True):
+        return store.publish(change, 'Auswertung')
+
+
+def add_issue(name, index, issue):
+    if not isinstance(name, str) or not re.fullmatch(r'[0-9TZ-]+', name):
+        raise lib.FabrikError('Ungültiger Eintragsname.')
+    if type(index) is not int or index < 1 or not a_positive(issue):
+        raise lib.FabrikError('Ungültige Nummer.')
+    settings = daten.load_settings()
+    if not settings:
+        raise lib.FabrikError('Kein Daten-Repo eingerichtet.')
+    store = daten.Store(settings[0], daten.MANUAL_LIMIT_S)
+    def change():
+        path = store.clone / 'auswertungen' / (name + '.json')
+        entry = json.loads(path.read_text(encoding='utf-8'))
+        check_entry(entry)
+        if index > len(entry['vorschlaege']):
+            raise lib.FabrikError('Vorschlag nicht vorhanden.')
+        proposal = entry['vorschlaege'][index - 1]
+        if proposal['entscheidung'] != 'angenommen' or ('issue' in proposal and proposal['issue'] != issue):
+            raise lib.FabrikError('Issue kann nicht nachgetragen werden.')
+        if proposal.get('issue') == issue:
+            return name
+        proposal['issue'] = issue
+        check_entry(entry)
+        path.write_text(json.dumps(entry, ensure_ascii=False) + '\n', encoding='utf-8')
+        return name
+    with daten.store_lock(True):
+        return store.publish(change, 'Auswertung')
+
+
+def a_positive(value):
+    return type(value) is int and value > 0
+
+
+def check_words(text, kit_root):
+    root = Path(kit_root)
+    words = [word.strip() for word in os.environ.get('FABRIK_PRIVATE_WORDS', '').split(',') if word.strip()]
+    folders = [root]
+    code, out, _ = lib.run(['git', 'rev-parse', '--path-format=absolute', '--git-common-dir'], cwd=root)
+    if code == 0:
+        main = Path(out.strip()).parent
+        if main != root:
+            folders.append(main)
+    for folder in folders:
+        path = folder / '.fabrik-private-words'
+        if path.is_file():
+            words.extend(line.strip() for line in path.read_text(encoding='utf-8').splitlines()
+                         if line.strip() and not line.lstrip().startswith('#'))
+    if not words:
+        raise lib.FabrikError('Private Begriffe nicht geprüft: keine Wortliste vorhanden.')
+    patterns = [(word, re.compile(re.escape(word), re.I)) for word in words]
+    settings = daten.load_settings()
+    if settings:
+        store = daten.Store(settings[0], daten.AUTO_LIMIT_S)
+        path = store.clone / 'projekte.yml'
+        if path.is_file():
+            own_repo = usage.repository_name(root)
+            for key, project in store.projects().items():
+                repo = project['repo']
+                if repo == own_repo:
+                    continue
+                for word in (key, repo, *repo.split('/')):
+                    patterns.append((word, re.compile(r'(?<!\w)' + re.escape(word) + r'(?!\w)', re.I)))
+    return [(number, word) for number, line in enumerate(text.splitlines(), 1)
+            for word, pattern in patterns if pattern.search(line)]
+
+
+def _proposal(text):
+    parts = text.split(',')
+    values = {}
+    for part in parts:
+        if '=' not in part:
+            raise lib.FabrikError('Vorschlag hat ein ungültiges Feld.')
+        key, value = part.split('=', 1)
+        if key in values or key not in ('kennzahl', 'teil', 'ziel', 'entscheidung', 'issue'):
+            raise lib.FabrikError('Vorschlag hat ein unbekanntes oder doppeltes Feld.')
+        values[key] = value
+    if 'issue' in values:
+        try:
+            values['issue'] = int(values['issue'])
+        except ValueError:
+            raise lib.FabrikError('Ungültige Issue-Nummer.')
+    return values
+
+
+def add_commands(parser):
+    sub = parser.add_subparsers(dest='auswertung_cmd')
+    enter = sub.add_parser('eintragen', help='Auswertung im privaten Daten-Repo festhalten')
+    group = enter.add_mutually_exclusive_group(required=True)
+    group.add_argument('--vorschlag', action='append', metavar='FELDER',
+                       help='kennzahl=' + '|'.join(METRICS) + '; teil=' + '|'.join(PARTS)
+                       + '; ziel=kit|rechner|Projektkennung; entscheidung=angenommen|abgelehnt; issue=N')
+    group.add_argument('--keine-vorschlaege', action='store_true', help='Auswertung ohne Vorschlag')
+    update = sub.add_parser('nachtragen', help='Issue-Nummer nachtragen')
+    update.add_argument('name')
+    update.add_argument('--vorschlag', type=int, required=True)
+    update.add_argument('--issue', type=int, required=True)
+    check = sub.add_parser('wortpruefung', help='Text auf private Begriffe prüfen')
+    check.add_argument('datei')
+
+
+def execute(args, kit_root):
+    try:
+        if args.auswertung_cmd is None:
+            print(report(load(), kit_repo=usage.repository_name(kit_root)), end='')
+        elif args.auswertung_cmd == 'eintragen':
+            proposals = [_proposal(value) for value in (args.vorschlag or [])]
+            print('Festgehalten: ' + add_entry(proposals))
+        elif args.auswertung_cmd == 'nachtragen':
+            add_issue(args.name, args.vorschlag, args.issue)
+            print('Issue nachgetragen.')
+        else:
+            content = sys.stdin.read() if args.datei == '-' else Path(args.datei).read_text(encoding='utf-8')
+            found = check_words(content, kit_root)
+            if found:
+                for number, word in found:
+                    print('Zeile %d: %s' % (number, word))
+                return 1
+            print('Keine privaten Begriffe gefunden. Das ersetzt nicht den Blick des Product Owners.')
+        return 0
+    except (lib.FabrikError, OSError, ValueError) as exc:
+        print('Auswertung: %s' % exc)
+        return 2

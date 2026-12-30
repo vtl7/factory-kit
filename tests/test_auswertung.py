@@ -86,3 +86,141 @@ class ReadOnlyTest(DataCase):
         with mock.patch.object(a.daten, 'load_settings', return_value=(DATA, 'a' * 12)):
             a.load()
         self.assertEqual(self.remote.files(), before)
+
+class PartTwoCalculationTest(unittest.TestCase):
+    def test_revert_does_not_count_as_merge_or_round(self):
+        revert = pr(3, revert=True, gemergt='2026-01-03T10:00:00+00:00',
+                    urteile=[{'urteil': 'CHANGES', 'zeit': STAMP}])
+        [one] = a.orders('probe', {1: issue()}, {3: revert}, [])
+        self.assertIsNone(one['merged'])
+        self.assertIsNone(one['rounds'])
+        self.assertIsNone(one['duration'])
+
+    def test_judgment_words_and_split(self):
+        before = [{'rounds': 1}] * 20
+        after = [{'rounds': 0}] * 20
+        self.assertEqual(a._judgment(before, after, 'runden'), 'besser')
+        self.assertEqual(a._judgment(after, before, 'runden'), 'schlechter')
+        self.assertEqual(a._judgment([], [], 'runden'), 'nicht zu unterscheiden')
+        cut = a.stamp(STAMP)
+        rows = [{'project': 'probe', 'number': 1, 'build_start': cut, 'pr_start': cut}]
+        self.assertEqual(a._split(rows, cut, ('probe', 1)), ([], [], 0))
+
+
+class PartTwoStoreTest(DataCase):
+    def test_entry_and_issue(self):
+        self.set_up()
+        proposal = {'kennzahl': 'runden', 'teil': 'bauen', 'ziel': 'kit', 'entscheidung': 'angenommen'}
+        with mock.patch.object(a.daten, 'load_settings', return_value=(DATA, 'a' * 12)):
+            name = a.add_entry([proposal])
+            path = 'auswertungen/' + name + '.json'
+            entry = json.loads(self.remote.read(path))
+            a.check_entry(entry)
+            self.assertEqual(entry['vorschlaege'], [proposal])
+            a.add_issue(name, 1, 7)
+            a.add_issue(name, 1, 7)
+            self.assertEqual(json.loads(self.remote.read(path))['vorschlaege'][0]['issue'], 7)
+            with self.assertRaises(a.lib.FabrikError):
+                a.add_issue('../bad', 1, 8)
+
+class PartTwoMoreStoreTest(DataCase):
+    def test_empty_entry_unknown_target_and_visibility(self):
+        self.set_up()
+        with mock.patch.object(a.daten, 'load_settings', return_value=(DATA, 'a' * 12)):
+            name = a.add_entry([])
+            self.assertEqual(json.loads(self.remote.read('auswertungen/' + name + '.json'))['vorschlaege'], [])
+            with self.assertRaises(a.lib.FabrikError) as error:
+                a.add_entry([{'kennzahl': 'runden', 'teil': 'bauen', 'ziel': 'secret-target',
+                              'entscheidung': 'angenommen'}])
+            self.assertNotIn('secret-target', str(error.exception))
+            before = self.remote.files()
+            self.remote.visibility = 'PUBLIC'
+            with self.assertRaises(a.lib.FabrikError):
+                a.add_entry([])
+            self.assertEqual(self.remote.files(), before)
+
+    def test_since_last_and_words(self):
+        self.assertIsNone(a.closed_jobs_since_last_evaluation())
+        self.set_up()
+        with mock.patch.object(a.daten, 'load_settings', return_value=(DATA, 'a' * 12)):
+            self.assertEqual(a.closed_jobs_since_last_evaluation(), 0)
+            a.add_entry([])
+            self.assertEqual(a.closed_jobs_since_last_evaluation(), 0)
+        with mock.patch.dict(a.os.environ, {'FABRIK_PRIVATE_WORDS': ''}):
+            with self.assertRaises(a.lib.FabrikError):
+                a.check_words('Text', self.repo)
+            with mock.patch.dict(a.os.environ, {'FABRIK_PRIVATE_WORDS': 'Geheim'}):
+                self.assertIn((2, 'Geheim'), a.check_words('frei\ngeheim', self.repo))
+
+    def test_invalid_proposal_and_rejected_issue(self):
+        self.set_up()
+        with self.assertRaises(a.lib.FabrikError):
+            a._proposal('kennzahl=runden,kennzahl=schaden')
+        with self.assertRaises(a.lib.FabrikError):
+            a._proposal('kennzahl=runden,issue=private-text')
+        with mock.patch.object(a.daten, 'load_settings', return_value=(DATA, 'a' * 12)):
+            name = a.add_entry([{'kennzahl': 'runden', 'teil': 'bauen', 'ziel': 'kit',
+                                 'entscheidung': 'abgelehnt'}])
+            with self.assertRaises(a.lib.FabrikError):
+                a.add_issue(name, 1, 4)
+
+
+class PartTwoCliTest(unittest.TestCase):
+    def test_cli_errors_and_words(self):
+        from argparse import ArgumentParser
+        from io import StringIO
+        parser = ArgumentParser()
+        a.add_commands(parser)
+        args = parser.parse_args(['wortpruefung', '-'])
+        with mock.patch.object(a.sys, 'stdin', StringIO('Geheim')):
+            with mock.patch.dict(a.os.environ, {'FABRIK_PRIVATE_WORDS': 'Geheim'}):
+                self.assertEqual(a.execute(args, Path.cwd()), 1)
+        with mock.patch.object(a.sys, 'stdin', StringIO('frei')):
+            with mock.patch.dict(a.os.environ, {'FABRIK_PRIVATE_WORDS': 'Geheim'}):
+                self.assertEqual(a.execute(args, Path.cwd()), 0)
+        import tempfile
+        with tempfile.TemporaryDirectory() as empty:
+            with mock.patch.dict(a.os.environ, {'FABRIK_PRIVATE_WORDS': ''}):
+                with mock.patch.object(a.sys, 'stdin', StringIO('frei')):
+                    self.assertEqual(a.execute(args, Path(empty)), 2)
+
+class PartTwoReportTest(unittest.TestCase):
+    def test_missing_issue_is_resolved_after_number(self):
+        data = {'projects': {'probe': {'repo': 'own/probe'}},
+                'snapshots': {'probe': []}, 'events': {'probe': []}, 'invalid': 0,
+                'entries': [('2026-01-01T100000Z', {'schema': 1, 'zeit': STAMP,
+                    'vorschlaege': [{'kennzahl': 'runden', 'teil': 'bauen', 'ziel': 'probe',
+                                    'entscheidung': 'angenommen'}]})]}
+        self.assertIn('Issue-Nummer fehlt', a.report(data))
+        self.assertIn('## Offen', a.report(data))
+        data['entries'][0][1]['vorschlaege'][0]['issue'] = 7
+        self.assertNotIn('Issue-Nummer fehlt', a.report(data))
+        self.assertNotIn('## Offen', a.report(data))
+        self.assertIn('Umsetzung unbekannt', a.report(data))
+
+    def test_revert_with_refs_keeps_duration_of_original(self):
+        early = '2026-01-01T11:00:00+00:00'
+        late = '2026-01-03T11:00:00+00:00'
+        start = event('lauf_start', rolle='bauen', hersteller='alpha', modell='m1',
+                      stufe='standard', zeit=STAMP)
+        [one] = a.orders('probe', {1: issue()}, {2: pr(gemergt=early),
+                            3: pr(3, revert=True, gemergt=late, urteile=[{'urteil': 'CHANGES', 'zeit': late}])}, [start])
+        self.assertEqual(one['merged'], a.stamp(early))
+        self.assertEqual(one['duration'], 3600)
+        self.assertIsNone(one['rounds'])
+
+class PartTwoWordsTest(DataCase):
+    def test_project_words_and_own_project_exception(self):
+        self.set_up()
+        settings = (DATA, 'a' * 12)
+        with mock.patch.object(a.daten, 'load_settings', return_value=settings):
+            store = a.daten.Store(DATA, 5)
+            store.clone.mkdir(parents=True, exist_ok=True)
+            store.write_projects({'probe': {'repo': 'own/probe'},
+                                  'fern': {'repo': 'elsewhere/remote-name'}})
+            with mock.patch.dict(a.os.environ, {'FABRIK_PRIVATE_WORDS': 'Geheim'}):
+                found = a.check_words('fern remote-name elsewhere\nprobe own/probe', self.repo)
+                self.assertIn((1, 'fern'), found)
+                self.assertIn((1, 'remote-name'), found)
+                self.assertNotIn((2, 'probe'), found)
+                self.assertNotIn((2, 'own/probe'), found)
