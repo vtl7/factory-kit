@@ -24,7 +24,9 @@ SIZES = ("S", "M", "L")
 LABELS = ("Idee", "Konzept", "Stapel", "In Arbeit", "nachts", lib.LABEL_WAITING, lib.LABEL_STUCK, lib.LABEL_INCIDENT,
           lib.LABEL_URGENT, lib.LABEL_CLAUDE_ONLY)
 INTERVENTION = "Eingriff:"
-# Nur das Feld am Zeilenanfang, nicht jede Erwähnung im Text.
+# Die feste Zeile aus dem Skill auftrag. Steht sie im Blatt, gilt sie.
+SIZE_LINE = re.compile(r"^Größe: ([SML])[ \t\r]*$", re.M)
+# Ältere Blätter: nur das Feld am Zeilenanfang, nicht jede Erwähnung im Text.
 SIZE = re.compile(r"^[ \t>*#-]*Größe\W{0,12}([SML])\b(?!\s*(?:,|/|oder)\s*[SML]\b)", re.M)
 ISSUE_NUMBER = re.compile(r"#(\d+)")
 LONGEST_NUMBER = 12  # Ziffern. Längere Zahlen sind keine Nummern und können int() scheitern lassen.
@@ -232,9 +234,10 @@ class Reader:
 
     def issue(self, node):
         labels, values = self._shared(node)
-        size = SIZE.search(node["body"] or "")
+        body = node["body"] or ""
+        fixed, size = SIZE_LINE.findall(body), SIZE.search(body)
         values.update(
-            groesse=size and size[1], labels=[label for label in LABELS if label in labels],
+            groesse=fixed[-1] if fixed else size and size[1], labels=[label for label in LABELS if label in labels],
             eingriffe=[_time(comment["createdAt"]) for comment in self._comments(node)
                        if (comment["body"] or "").lstrip().startswith(INTERVENTION) and self._trusted(comment)])
         return _keep(ISSUE, values)

@@ -278,15 +278,20 @@ def main():
     try:
         root = lib.repo_root(data.get("cwd") or os.environ.get("CLAUDE_PROJECT_DIR"))
     except lib.FabrikError:
-        return 0
-    decision, reason = decide(command, root)
-    if decision == PASS:
-        return 0
-    print(json.dumps({"hookSpecificOutput": {
-        "hookEventName": "PreToolUse",
-        "permissionDecision": decision,
-        "permissionDecisionReason": reason,
-    }}, ensure_ascii=False))
+        root = None
+    if root is not None:
+        decision, reason = decide(command, root)
+        if decision != PASS:
+            print(json.dumps({"hookSpecificOutput": {
+                "hookEventName": "PreToolUse",
+                "permissionDecision": decision,
+                "permissionDecisionReason": reason,
+            }}, ensure_ascii=False), flush=True)  # erst die Sperre, dann das Mitschreiben
+    try:
+        import sessions
+        sessions.record(data)
+    except Exception:
+        pass
     return 0
 
 

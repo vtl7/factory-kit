@@ -11,6 +11,8 @@ Solange die Hauptnummer 0 ist, kann jede Nebenversion (0.x) Inkompatibles mitbri
 ### Hinzugefügt
 
 - Auswertung des privaten Daten-Repos mit Auftragskennzahlen, Vergleichen, Einträgen, Issue-Nachtrag und Wortprüfung.
+- Die Datensammlung erfasst auch, was Claude selbst baut und prüft: `lauf_start` und `lauf_ende` mit Modell, neue Befehle `build.py claude`, `build.py claude-fertig` und `review.py pruefer`. Das Modell liefert Claude Code ab 2.1.345 an den Stufen-Hook, der es unter `~/.fabrik/sitzungen/` merkt. Sonst bleibt das Feld weg.
+- Das Auftragsblatt nennt die Größe in einer festen Zeile `Größe: S|M|L`. Ältere Blätter bleiben lesbar.
 
 ### Geändert
 

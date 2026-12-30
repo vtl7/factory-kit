@@ -31,7 +31,7 @@ Du bist der Leitstand. Du klärst, schreibst das Auftragsblatt und legst Issues 
    - **Belegvertrag:** je Kriterium die Beleg-Art (Test, Prüfbefehl, Verify-Ausgabe, Bildschirmfoto, Abnahme durch den Product Owner) und der konkrete Beleg.
    - **Verhaltensänderung:** ja oder nein.
    - **Fundstellen:** Dateien und Stellen.
-   - **Größe:** S, M oder L.
+   - Größe: eine eigene Zeile, genau `Größe: S`, `Größe: M` oder `Größe: L`, ohne Aufzählung, Fettdruck oder Zusatz.
    - **Fragen:** höchstens drei, nur fachliche.
 5. Belegvertrag prüfen, bevor gebaut wird: Gibt es den Beleg wirklich, mit den Befehlen und Daten dieses Repos?
 6. Unerreichbare Belege nie stehen lassen. Kriterium streichen, in ein eigenes Issue abtrennen oder als „Abnahme durch den Product Owner“ markieren.

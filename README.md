@@ -47,6 +47,7 @@ Im Projektordner:
 | `.claude/fabrik/ci.py` | Wartet auf die CI eines PR und meldet grün, rot, fehlend oder Zeitablauf über den Exitcode |
 | `.claude/fabrik/labels.py` | Entfernt Spalten-Labels von Issues und PRs, andere Labels nicht |
 | `.claude/fabrik/stage_hook.py` | PreToolUse-Hook: Merge, Push auf den Hauptzweig, Ship nach Stufe |
+| `.claude/fabrik/sessions.py` | Merkt lokal, welches Claude-Modell in welcher Sitzung arbeitet |
 | `.claude/fabrik/review.py` | Prüfung über Kreuz, festes Urteil, drei Runden je Auftrag |
 | `.claude/fabrik/known_limits.md` | Bekannte Grenzen des Kits, gelten im Prüfprompt als „kein Fund“, wenn die Datei regulär in der Merge-Base vorliegt |
 | `.claude/fabrik/merge_audit.py` | CI nach dem Merge: ohne Prüfurteil Vorfall und Revert-PR |
