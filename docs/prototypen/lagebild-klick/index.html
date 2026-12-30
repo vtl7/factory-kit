@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PROTOTYP Lagebild, Klickversuch</title>
+<style>
+:root{--bg:#f6f7f7;--card:#fff;--ink:#1b2224;--soft:#5b6669;--line:#dde2e3;--need:#a84300}
+@media(prefers-color-scheme:dark){:root{--bg:#14181a;--card:#1d2224;--ink:#e8ecec;--soft:#9aa6a9;--line:#30383b;--need:#ffb27a}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,sans-serif}
+main{max-width:900px;margin:0 auto;padding:20px}h1{font-size:20px;margin:0 0 4px}h2{font-size:16px;margin:22px 0 8px}
+.soft{color:var(--soft);font-size:13px}.box{background:var(--card);border:1px solid var(--line);border-radius:10px}
+.row{padding:12px 16px;border-top:1px solid var(--line)}.row:first-child{border-top:0}
+.row b{display:block}.row a,.row button{display:inline-block;margin:6px 8px 0 0;padding:5px 12px;border:1px solid var(--line);border-radius:7px;color:inherit;background:transparent;font:inherit;text-decoration:none;cursor:pointer}
+.row a:hover,.row button:hover{border-color:var(--need)}.row a.off{opacity:.4;pointer-events:none}
+#log{padding:10px 16px;font:13px/1.6 ui-monospace,monospace;white-space:pre-wrap}
+</style>
+</head>
+<body>
+<main>
+<h1>Klickversuch (Wegwerfseite)</h1>
+<p class="soft">Alle Projekte sind erfunden. Echte Kennungen stehen nur in <code>lokal.js</code>, die nie ins Repo kommt.</p>
+<div class="box" id="log" aria-live="polite"></div>
+<div id="app"></div>
+</main>
+<script src="lokal.js"></script>
+<script>
+// PROTOTYP zu Ticket 55. Wegwerfcode.
+// lokal.js setzt: window.LOKAL={ruht,wartet,beendet:"local_…",terminal:"<uuid>",ordner:"/…"}
+const L=window.LOKAL||{},SATZ="Starte Auftrag #33",start=new Date().toLocaleTimeString("de");
+const log=[];const say=t=>{log.unshift(new Date().toLocaleTimeString("de")+"  "+t);show()};
+const show=()=>document.getElementById("log").textContent=
+ `Art: ${location.protocol.startsWith("http")?"lokaler Server":"Datei ("+location.protocol+")"} · geladen ${start} · Klicks seit dem Laden: ${log.filter(x=>x.includes("Klick")).length}\n`+log.slice(0,6).join("\n");
+const FORMEN={A:s=>"claude://claude.ai/epitaxy/"+s,B:s=>"claude://code/"+s,C:s=>"claude://code/continue?session="+s,D:s=>"claude://resume?session="+s};
+const link=(n,url,copy)=>`<a class="${url?"":"off"}" data-n="${n}" ${copy?"data-copy":""} href="${url||"#"}">${n}</a>`;
+const sitz=(id,name,text)=>`<div class="row"><b>${name}</b><span class="soft">${text}</span><br>${["A","B","C"].map(k=>link(id+"-"+k,L[id.toLowerCase()]&&FORMEN[k](L[id.toLowerCase()]))).join("")}</div>`;
+const neu=(f,q)=>"claude://code/new?"+(f?"folder="+encodeURIComponent(f)+"&":"")+"q="+encodeURIComponent(q);
+document.getElementById("app").innerHTML=`<h2>Bestehende Sitzung öffnen</h2><div class="box">`+
+ sitz("Ruht","beispiel-shop · Versandkosten je Land","Sitzung ruht")+
+ sitz("Wartet","kochbuch · Rezepte nach Zutaten suchen","Sitzung wartet auf eine Antwort")+
+ sitz("Beendet","leseliste · Bücher markieren","Sitzung ist archiviert")+
+ `<div class="row"><b>wetterstation · Warnung bei Sturm</b><span class="soft">Sitzung aus dem Terminal</span><br>${link("Terminal-D",L.terminal&&FORMEN.D(L.terminal))}</div></div>
+ <h2>Neue Sitzung mit vorbereitetem Satz</h2><div class="box"><div class="row"><b>vereinsheft</b><span class="soft">Erwartet: neuer Entwurf im Ordner, „${SATZ}“ steht da, nichts ist abgeschickt</span><br>${link("Neu",L.ordner&&neu(L.ordner,SATZ))}</div></div>
+ <h2>Zwischenablage</h2><div class="box"><div class="row"><b>notizblock</b><span class="soft">Legt „${SATZ}“ ab</span><br><button data-n="Nur kopieren">Nur kopieren</button>${link("Kopieren+Öffnen",L.wartet&&FORMEN.A(L.wartet),1)}</div></div>`;
+async function copy(){
+ try{await navigator.clipboard.writeText(SATZ);say("kopiert (Clipboard-API)")}
+ catch(e){const t=document.createElement("textarea");t.value=SATZ;document.body.append(t);t.select();const ok=document.execCommand("copy");t.remove();say(`Clipboard-API: ${e.name}; Ersatzweg execCommand: ${ok}`)}
+}
+document.addEventListener("click",e=>{const x=e.target.closest("[data-n]");if(!x)return;say("Klick "+x.dataset.n);if(x.tagName==="BUTTON"||"copy" in x.dataset)copy()});
+document.addEventListener("visibilitychange",()=>say("Seite ist jetzt "+(document.hidden?"verdeckt":"sichtbar")));
+show();
+</script>
+</body>
+</html>
