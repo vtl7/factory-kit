@@ -189,6 +189,7 @@ def claim_escalation(root, issue, slice_spec):
 
 
 def claude_escalation(root, issue, slice_spec):
+    sessions.note(root, issue, slice_spec)
     with state_lock(escalation_lock_dir(root)):
         if escalation_available(root, issue):
             claim_escalation(root, issue, slice_spec)
@@ -221,6 +222,7 @@ def start_locked(root, state_path, args, partner, quota):
     if not partner:
         print("Kein Partner: Claude baut selbst.")
         safe_open_claude_run(root, args.issue, args.slice, None)
+        sessions.note(root, args.issue, args.slice, "claude", sessions.MAIN_MODEL)
         return claude_build()
     if not partner.get("bauen"):
         raise lib.FabrikError(f"Für Partner {partner['name']} fehlt der Befehl 'bauen'.")
@@ -233,6 +235,7 @@ def start_locked(root, state_path, args, partner, quota):
     blocked = usage.partner_blocked(root, partner, "bauen", quota, stage, issue=args.issue)
     if blocked == 3:
         safe_open_claude_run(root, args.issue, args.slice, None)
+        sessions.note(root, args.issue, args.slice, "claude", sessions.MAIN_MODEL)
         return claude_build()
     if blocked:
         return blocked
@@ -278,6 +281,7 @@ def launch(root, state_path, args, partner, quota, stage):
                 except (lib.FabrikError, OSError):
                     state_path.unlink()
                     raise
+    sessions.note(root, args.issue, args.slice, partner["name"], model)
     print(f"Modell: {model or 'unbekannt'}, Stufe: {stage}.")
     print(f"Bau gestartet: {partner['name']}, Issue #{args.issue}, Scheibe {args.slice}, PID {worker.pid}.")
     return 0
@@ -399,6 +403,7 @@ def build_seconds(state, log, exit_path):
 def wait(root, state_path, state, seconds):
     log = Path(state["log"])
     deadline = time.monotonic() + seconds
+    sessions.note(root, state.get("issue"), state.get("slice"))
     while running(state) and process_exists(state["pid"]):
         remaining = deadline - time.monotonic()
         if remaining <= 0:
@@ -425,6 +430,7 @@ def wait(root, state_path, state, seconds):
                   slice_spec=state.get("slice"))
         state_path.unlink()
         exit_path.unlink(missing_ok=True)
+    sessions.note(root, state.get("issue"), state.get("slice"), "claude", sessions.MAIN_MODEL)
     daten.send_quietly(root)
     return code
 
@@ -461,11 +467,14 @@ def main(argv=None):
         if args.cmd == "eskalation":
             return claude_escalation(root, args.issue, args.slice)
         if args.cmd == "claude":
+            model = sessions.lookup(["build.py", *raw_argv])
             safe_open_claude_run(root, args.issue, args.slice, "tief" if args.eskalation else "standard",
-                                 sessions.lookup(["build.py", *raw_argv]), builder=True)
+                                 model, builder=True)
+            sessions.note(root, args.issue, args.slice, "claude", model)
             print("Claude-Bau erfasst.")
             return 0
         if args.cmd == "claude-fertig":
+            sessions.note(root, args.issue, args.slice, "claude", sessions.MAIN_MODEL)
             return finish_claude_run(root, args.issue, args.slice, args.abgebrochen)
         directory = Path(lib.git(["rev-parse", "--absolute-git-dir"], cwd=root).strip()) / "fabrik"
         directory.mkdir(exist_ok=True)

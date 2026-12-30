@@ -11,6 +11,14 @@ Unter ``sitzungen/<Sitzung>/`` neben ``usage.jsonl``, je Agent (``haupt`` oder d
 
 ``aufruf`` wird aus geprüften Werten neu zusammengesetzt. Ein Befehl, der das Skript nennt, aber nicht
 genau diese Form hat, steht als ``unklar`` da. Nichts sonst aus der Befehlszeile wird gespeichert.
+Für das Lagebild schreiben die Arbeitsskripte dazu, woran die Sitzung arbeitet:
+
+- ``auftrag-<N>.json``: ``agent``, ``sitzung``, ``projekt``, ``auftrag``, ``zeit``, dazu ``scheibe``,
+  ``ausfuehrend`` und ``modell``, soweit bekannt. Nur Kennungen, Nummern und Zeiten.
+- ``leitstand.json``: ``agent``, ``sitzung``, ``projekt``, ``zeit``. Je Projekt gilt der jüngste Eintrag.
+  Der Skill ``auftrag`` meldet ihn mit ``python3 .claude/fabrik/sessions.py leitstand``.
+
+Gelöscht wird eine Zuordnung erst, wenn der Auftrag geschlossen ist (das räumt das Lagebild auf).
 Jede Datei wird als Ganzes ersetzt, deshalb braucht es keine Sperre.
 """
 
@@ -25,7 +33,12 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import events  # noqa: E402
+import fabrik_lib as lib  # noqa: E402
 
+MAIN_MODEL = object()  # 'model' für note(): das Modell, das der Hook beim Hauptagenten gesehen hat
+# Wie im Lagebild: 'konto/name' bei github.com, sonst 'host/konto/name'.
+PROJECT = re.compile(r"(?:[A-Za-z0-9.-]{1,100}/)?[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}")
+GIT_TIMEOUT_S = 5
 MAIN = "haupt"
 UNCLEAR = "unklar"
 MAX_SIZE = 4 * 1024
@@ -148,3 +161,146 @@ def lookup(argv_call, subagent_only=False):
         return model
     except Exception:
         return None
+
+
+def _project(root):
+    code, out, _ = lib.run(["git", "remote", "get-url", "origin"], cwd=root, timeout=GIT_TIMEOUT_S)
+    match = re.fullmatch(r"(?:[a-z+]+://)?(?:[^@/]+@)?([^/:]+)(?::\d+/|[:/])(.+?)(?:\.git)?/?", out.strip())
+    if code or not match:
+        return None
+    host, path = match[1].lower(), match[2].strip("/")
+    name = path if host in ("github.com", "www.github.com", "ssh.github.com") else f"{host}/{path}"
+    return name if PROJECT.fullmatch(name) else None
+
+
+def _current():
+    session = os.environ.get("CLAUDE_CODE_SESSION_ID")
+    return session if _valid(session) else None
+
+
+def main_model():
+    session = _current()
+    model = _read(_folder(session) / f"{MAIN}.json").get("modell") if session else None
+    return model if _valid(model) else None
+
+
+def note(root, issue=None, slice_spec=None, worker=None, model=None):
+    """Merkt, an welchem Auftrag diese Sitzung arbeitet und wer die Arbeit macht. Still, wirft nie.
+
+    Ohne ``worker`` bleiben ausführender Agent und Modell, wie sie waren.
+    """
+    try:
+        session = _current()
+        if not session:
+            return
+        if issue is None:
+            code, branch, _ = lib.run(["git", "branch", "--show-current"], cwd=root, timeout=GIT_TIMEOUT_S)
+            match = re.match(r"fabrik/(\d{1,9})(?:-|$)", branch.strip()) if code == 0 else None
+            issue = int(match[1]) if match else None
+        if type(issue) is not int or issue <= 0:
+            return
+        project = _project(root)
+        if not project:
+            return
+        folder = _folder(session)
+        folder.mkdir(parents=True, exist_ok=True)
+        path = folder / f"auftrag-{issue}.json"
+        old = _read(path)
+        entry = {"agent": "claude-code", "sitzung": session, "projekt": project, "auftrag": issue,
+                 "zeit": time.time()}
+        if old.get("projekt") != project:
+            old = {}
+        part = slice_spec if slice_spec is not None else old.get("scheibe")
+        if isinstance(part, str) and events.SLICE.fullmatch(part):
+            entry["scheibe"] = part
+        if worker is None:
+            worker, model = old.get("ausfuehrend"), old.get("modell")
+        elif model is MAIN_MODEL:
+            model = main_model()
+        if _valid(worker):
+            entry["ausfuehrend"] = worker
+            if _valid(model):
+                entry["modell"] = model
+        _write(path, entry)
+    except Exception:
+        return
+
+
+def leitstand(root):
+    """Merkt diese Sitzung als Leitstand des Projekts. Still, wirft nie."""
+    try:
+        session = _current()
+        project = _project(root) if session else None
+        if not project:
+            return False
+        folder = _folder(session)
+        folder.mkdir(parents=True, exist_ok=True)
+        _write(folder / "leitstand.json",
+               {"agent": "claude-code", "sitzung": session, "projekt": project, "zeit": time.time()})
+        return True
+    except Exception:
+        return False
+
+
+def _entry(path):
+    """Ein gültiger Eintrag aus dem Ordner seiner Sitzung, sonst None."""
+    entry = _read(path)
+    project = entry.get("projekt")
+    if (entry.get("sitzung") != path.parent.name or not _valid(entry.get("sitzung"))
+            or not _valid(entry.get("agent")) or type(entry.get("zeit")) is not float
+            or not isinstance(project, str) or not PROJECT.fullmatch(project)):
+        return None
+    return entry
+
+
+def records():
+    """(Zuordnungen, Leitstände je Projekt in Kleinschreibung). Wirft nie."""
+    assignments, leads = [], {}
+    try:
+        base = _folder("")
+        for path in base.glob("*/auftrag-*.json"):
+            entry = _entry(path)
+            if not entry or type(entry.get("auftrag")) is not int or entry["auftrag"] <= 0:
+                continue
+            for key, pattern in (("scheibe", events.SLICE), ("ausfuehrend", events.IDENTIFIER),
+                                 ("modell", events.IDENTIFIER)):
+                if key in entry and not (isinstance(entry[key], str) and pattern.fullmatch(entry[key])):
+                    del entry[key]
+            assignments.append(entry)
+        for path in base.glob("*/leitstand.json"):
+            entry = _entry(path)
+            if entry:
+                key = entry["projekt"].lower()
+                if key not in leads or entry["zeit"] > leads[key]["zeit"]:
+                    leads[key] = entry
+    except Exception:
+        pass
+    return assignments, leads
+
+
+def cleanup(project, open_issues, before):
+    """Löscht Zuordnungen geschlossener Aufträge, die älter sind als die Abfrage bei GitHub. Wirft nie."""
+    try:
+        for entry in records()[0]:
+            if (entry["projekt"].lower() == project.lower() and entry["auftrag"] not in open_issues
+                    and entry["zeit"] < before):
+                (_folder(entry["sitzung"]) / f"auftrag-{entry['auftrag']}.json").unlink(missing_ok=True)
+    except Exception:
+        return
+
+
+def main(argv=None):
+    if list(argv if argv is not None else sys.argv[1:]) != ["leitstand"]:
+        print("Aufruf: sessions.py leitstand")
+        return 0
+    try:
+        done = leitstand(lib.repo_root())
+    except Exception:
+        done = False
+    print("Leitstand gemerkt." if done else
+          "Leitstand nicht gemerkt: keine Claude-Sitzung oder kein Repo mit Remote 'origin'.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

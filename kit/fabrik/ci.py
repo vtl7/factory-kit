@@ -22,6 +22,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import fabrik_lib as lib  # noqa: E402
+import sessions  # noqa: E402
 
 GREEN, RED, UNREADABLE, MISSING, RUNNING = 0, 1, 2, 3, 9
 PASSED = ("success", "neutral", "skipped")
@@ -129,7 +130,9 @@ def main(argv=None):
     p.add_argument("--timeout", type=int, default=540, metavar="SEKUNDEN")
     args = parser.parse_args(argv)
     try:
-        return wait(args.pr, args.timeout, lib.repo_root())
+        root = lib.repo_root()
+        sessions.note(root)
+        return wait(args.pr, args.timeout, root)
     except lib.FabrikError as exc:
         print(f"CI: {exc}", file=sys.stderr)
         return UNREADABLE

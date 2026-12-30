@@ -693,6 +693,7 @@ def cmd_design(root, issue, name=None):
 
 
 def cmd_run(ctx, slice_spec=None, pending=None):
+    sessions.note(ctx.root, ctx.issue, slice_spec)
     partner_names = sorted(ctx.builders - {None})
     partner = None if partner_names else lib.load_partner()
     if not partner or not partner.get("pruefen"):
@@ -719,9 +720,12 @@ def cmd_run(ctx, slice_spec=None, pending=None):
             or [c["oid"] for c in commits] != [c["oid"] for c in previous_commits]):
         print("Der PR hat sich während der Prüfung geändert. Bitte erneut prüfen.")
         return PR_CHANGED
+    sessions.note(ctx.root, ctx.issue, slice_spec, partner["name"], lib.partner_setting(partner, "modelle", ctx.stage))
     try:
         rc, out, err, final_quota = run_partner(ctx.root, partner, "pruefen", ctx.stage, prompt, quota, ctx.issue, ctx.pr)
+        sessions.note(ctx.root, ctx.issue, slice_spec, "claude", sessions.MAIN_MODEL)
     except OSError as exc:
+        sessions.note(ctx.root, ctx.issue, slice_spec, "claude", sessions.MAIN_MODEL)
         print(f"Partner {partner['name']} nicht verfügbar: {exc}")
         subagent(ctx, "Prüfung durch einen frischen Claude-Subagenten", slice_spec, pending)
         return NO_PARTNER
@@ -835,6 +839,8 @@ def cmd_pruefer(root, pr, review_id, raw_argv):
             # Ein späterer Aufruf ohne Fund löscht kein schon gemerktes Modell.
             data["modell"] = sessions.lookup(["review.py", *raw_argv], subagent_only=True) or data.get("modell")
             sidecar.write_text(json.dumps(data), encoding="utf-8")
+            stamped = re.fullmatch(r"#(\d{1,9})", read_stamp(sidecar.with_suffix(".sha"))[3] or "")
+            sessions.note(root, int(stamped[1]) if stamped else None, worker="claude", model=data.get("modell"))
     except Exception as exc:
         print(f"Warnung: Prüfmodell konnte nicht gespeichert werden: {exc}", file=sys.stderr)
     print("Prüfmodell erfasst.")
@@ -909,6 +915,7 @@ def cmd_prompt(ctx, stamp, slice_spec=None, pending=None):
         staged.replace(stamp)
     finally:
         staged.unlink(missing_ok=True)
+    sessions.note(ctx.root, ctx.issue, slice_spec, "claude")  # Modell meldet erst der Prüfer
     print_claude_model(ctx.stage)
     print(prompt)
     try:
@@ -963,6 +970,7 @@ def cmd_record(ctx, stamp, reviewer, path):
         return NO_VERDICT
     print_answer(answer)
     result = record(ctx, answer, reviewer, slice_spec, stage, sheet_hash, pending_digest)
+    sessions.note(ctx.root, ctx.issue, slice_spec, "claude", sessions.MAIN_MODEL)
     stamp.unlink()  # gleich nach dem Urteil: Ein Abbruch danach darf es nicht doppelt eintragen.
     if reviewer == "claude":
         try:

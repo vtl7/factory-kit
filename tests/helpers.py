@@ -18,6 +18,9 @@ sys.path.insert(0, str(KIT_SCRIPTS))
 
 import fabrik_lib as lib  # noqa: E402
 
+# Laufen die Tests in einer Claude-Sitzung, dürfen die Skripte trotzdem nichts Echtes mitschreiben.
+os.environ.pop("CLAUDE_CODE_SESSION_ID", None)
+
 GIT_ENV = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com",
            "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.com"}
 
