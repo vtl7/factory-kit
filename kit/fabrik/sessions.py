@@ -32,9 +32,10 @@ MAX_SIZE = 4 * 1024
 MAX_AGE_S = 600
 # Zwei Agenten mit demselben Aufruf so kurz nacheinander lassen sich nicht sicher trennen.
 PARALLEL_S = 60
+# Weit gefasst: Skript und Unterbefehl irgendwo im Befehl. '.claude/' und 'claude-fertig' zählen nicht.
 MENTION = {
-    "build": re.compile(r"\bbuild\.py['\"]?[ \t]+claude(?![\w-])"),
-    "review": re.compile(r"\breview\.py['\"]?[ \t]+pruefer(?![\w-])"),
+    "build": (re.compile(r"\bbuild\.py\b"), re.compile(r"(?<![\w./-])claude(?![\w./-])")),
+    "review": (re.compile(r"\breview\.py\b"), re.compile(r"(?<![\w./-])pruefer(?![\w./-])")),
 }
 # Nur genau diese Befehle, allein, höchstens mit '2>&1'. Keine Umleitung, Verkettung oder Variable.
 _START = r"python3 +(?:[\w.~/-]*/)?fabrik/"
@@ -82,8 +83,8 @@ def _call(command):
     """(script, normalized call or UNCLEAR), or None if the command names neither call."""
     if not isinstance(command, str):
         return None
-    for script, mention in MENTION.items():
-        if mention.search(command):
+    for script, parts in MENTION.items():
+        if all(part.search(command) for part in parts):
             match = EXACT[script].fullmatch(command.strip())
             if not match:
                 return script, UNCLEAR

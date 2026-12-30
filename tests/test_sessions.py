@@ -46,11 +46,20 @@ class SessionsTest(unittest.TestCase):
                         "echo siehe .claude/fabrik/build.py claude ist geheim", self.BUILD + " --token geheim",
                         "cat > auftrag <<EOF\n" + self.BUILD + "\ngeheim\nEOF",
                         "python3 .claude/fabrik/build.py claude --issue $N --slice 1/2",
-                        self.BUILD + " | tail -1"):
+                        self.BUILD + " | tail -1",
+                        "python3 .claude/fabrik/build.py \\\n claude --issue 3 --slice 1/2",
+                        "S=.claude/fabrik/build.py; python3 $S claude --issue 3 --slice 1/2"):
             with self.subTest(command=command):
                 self.hook(command)
                 self.assertIsNone(sessions.lookup(self.CALL))
                 self.assertNotIn("geheim", self.stored())
+
+    def test_other_commands_of_the_scripts_are_no_call(self):
+        self.hook(self.BUILD)
+        for command in ("python3 .claude/fabrik/build.py claude-fertig --issue 3 --slice 1/2",
+                        "python3 .claude/fabrik/build.py wait", "cat .claude/fabrik/build.py"):
+            self.hook(command, model="two")
+        self.assertEqual(sessions.lookup(self.CALL), "one")
 
     def test_an_unreadable_call_never_borrows_another_agents_model(self):
         self.hook("cat > auftrag <<EOF\n" + self.BUILD + "\nEOF", model="haupt-modell")
