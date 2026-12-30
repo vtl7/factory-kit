@@ -166,7 +166,7 @@ def orders(project, issues, prs, rows):
                        'rounds': rounds, 'intervention': bool(issue.get('eingriffe')), 'damage': reasons,
                        'build_start': build_start, 'merged': merged, 'duration': duration,
                        'size': issue.get('groesse', '?'), 'stage': lib.stage_max(issue.get('stufe'), *(p.get('stufe') for p in related)) or '?',
-                       'kind': kind, 'team': 'baut: %s | prüft: %s | %s' % (' + '.join(builders) or 'unbekannt', ' + '.join(reviewers) or 'unbekannt', kind),
+                       'kind': kind, 'team': 'baut %s; prüft %s; %s' % (' + '.join(builders) or 'unbekannt', ' + '.join(reviewers) or 'unbekannt', kind),
                        'points': total('punkte'), 'tokens_out': total('tokens_ausgabe'),
                        'lower': any(r.get('zaehler', {}).get('punkte_untergrenze') for r in ends),
                        'halts': sum(r['ereignis'] == 'bremse' for r in own) if captured else None,
@@ -364,7 +364,8 @@ def report(data, kit_repo=None):
     else:
         lines += ['', '## Kennzahlen', '']
         groups = [('Alle', all_orders), ('Seit letzter Auswertung', recent)]
-        groups += sorted(((kind, [o for o in all_orders if o['kind'] == kind]) for kind in set(o['kind'] for o in all_orders)), key=lambda row: -len(row[1]))
+        groups += sorted(((team, [o for o in all_orders if o['team'] == team]) for team in {o['team'] for o in all_orders}),
+                         key=lambda row: (-len(row[1]), row[0]))
         def avg_rounds(group):
             values = [o['rounds'] for o in group if o['rounds'] is not None]
             return ('Ø %s (n=%d)' % (('%g' % statistics.mean(values)).replace('.', ','), len(values))) if values else 'unbekannt (0 Fälle)'
@@ -471,7 +472,7 @@ def add_entry(proposals, now=None):
 def add_issue(name, index, issue):
     if not isinstance(name, str) or not re.fullmatch(r'[0-9TZ-]+', name):
         raise lib.FabrikError('Ungültiger Eintragsname.')
-    if type(index) is not int or index < 1 or not a_positive(issue):
+    if type(index) is not int or index < 1 or not events._positive(issue):
         raise lib.FabrikError('Ungültige Nummer.')
     settings = daten.load_settings()
     if not settings:
@@ -494,10 +495,6 @@ def add_issue(name, index, issue):
         return name
     with daten.store_lock(True):
         return store.publish(change, 'Auswertung')
-
-
-def a_positive(value):
-    return type(value) is int and value > 0
 
 
 def check_words(text, kit_root):
@@ -523,11 +520,15 @@ def check_words(text, kit_root):
         path = store.clone / 'projekte.yml'
         if path.is_file():
             own_repo = usage.repository_name(root)
+            # Konto und Name des Kits sind öffentlich, auch wenn andere Projekte unter demselben Konto liegen.
+            public = {word.casefold() for word in (own_repo, *own_repo.split('/'))}
             for key, project in store.projects().items():
                 repo = project['repo']
                 if repo == own_repo:
                     continue
                 for word in (key, repo, *repo.split('/')):
+                    if word.casefold() in public:
+                        continue
                     patterns.append((word, re.compile(r'(?<!\w)' + re.escape(word) + r'(?!\w)', re.I)))
     return [(number, word) for number, line in enumerate(text.splitlines(), 1)
             for word, pattern in patterns if pattern.search(line)]

@@ -5,7 +5,7 @@
   fabrik setup [--partner codex|keiner]  einmal je Rechner
   fabrik version                         Kit-Version, im Projekt auch die eingebundene
   fabrik daten einrichten|senden|sammeln|status  Ereignisse im eigenen privaten Daten-Repo sammeln
-  fabrik auswertung                      Private Daten auswerten
+  fabrik auswertung [eintragen|nachtragen|wortpruefung]  Daten-Repo auswerten (nur aus dem Kit)
 """
 
 import argparse
@@ -351,7 +351,8 @@ def main(argv=None):
     daten.add_commands(sub.add_parser("daten", help="Ereignisse im eigenen privaten Daten-Repo sammeln"))
     auswertung.add_commands(sub.add_parser("auswertung", help="private Daten auswerten"))
     args = parser.parse_args(argv)
-    commands = {"init": cmd_init, "setup": cmd_setup, "version": cmd_version, "daten": daten.execute, "auswertung": lambda args: auswertung.execute(args, KIT.parent)}
+    commands = {"init": cmd_init, "setup": cmd_setup, "version": cmd_version, "daten": daten.execute,
+                "auswertung": lambda args: auswertung.execute(args, KIT.parent)}
     try:
         return commands[args.cmd](args)
     except lib.FabrikError as exc:

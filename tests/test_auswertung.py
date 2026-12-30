@@ -224,3 +224,25 @@ class PartTwoWordsTest(DataCase):
                 self.assertIn((1, 'remote-name'), found)
                 self.assertNotIn((2, 'probe'), found)
                 self.assertNotIn((2, 'own/probe'), found)
+
+
+class SetupTableTest(unittest.TestCase):
+    """Criterion 3: one row per setup with model and stage, not only per kind."""
+
+    def test_rows_per_model_and_no_pipe_inside_a_cell(self):
+        issues = [issue(1), issue(3)]
+        prs = [pr(2, gemergt=STAMP), pr(4, issues=[3], gemergt=STAMP)]
+        rows = []
+        for number, model in ((1, 'model-a'), (3, 'model-b')):
+            rows += [event('lauf_start', issue=number, rolle='bauen', hersteller='codex', modell=model,
+                           stufe='standard'),
+                     event('lauf_start', issue=number, rolle='pruefen', hersteller='claude', modell='judge')]
+        data = {'projects': {'probe': {'repo': 'own/probe'}}, 'events': {'probe': rows}, 'entries': [],
+                'invalid': 0, 'snapshots': {'probe': [{'schema': 1, 'projekt': 'probe', 'stand': STAMP,
+                                                       'issues': issues, 'prs': prs}]}}
+        text = a.report(data)
+        for model in ('model-a', 'model-b'):
+            self.assertIn('| baut codex %s standard; prüft claude judge; über Kreuz | 1 |' % model, text)
+        for block in text.split('\n\n'):
+            table = [line for line in block.splitlines() if line.startswith('|')]
+            self.assertEqual(len({line.count('|') for line in table}) <= 1, True, block)
