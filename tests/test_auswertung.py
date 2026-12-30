@@ -331,3 +331,17 @@ class BrokenDataTest(DataCase):
             with mock.patch.object(a.daten.Store, 'sync', return_value=False), \
                     self.assertRaises(a.lib.FabrikError):
                 a.check_words('see probe', self.tmp / 'kit')
+
+
+class ClaudeRunTest(unittest.TestCase):
+    """Claude runs name the model reliably only at the end, and a start may carry no stage."""
+
+    def test_start_without_model_does_not_add_a_second_entry(self):
+        base = dict(rolle='bauen', hersteller='claude')
+        for start, end in (({}, {'modell': 'm', 'stufe': 'standard'}), ({'stufe': 'standard'}, {'modell': 'm'})):
+            [order] = a.orders('probe', {1: issue()}, {2: pr()},
+                               [event('lauf_start', **base, **start), event('lauf_ende', **base, **end)])
+            self.assertEqual(order['team'].split(';')[0], 'baut claude m' + (' standard' if 'stufe' in end else ''))
+        [order] = a.orders('probe', {1: issue()}, {2: pr()},
+                           [event('lauf_start', **base, stufe='tief'), event('lauf_ende', **base, modell='m', stufe='standard')])
+        self.assertIn('claude (Modell unbekannt) tief', order['team'])

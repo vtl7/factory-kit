@@ -113,7 +113,9 @@ def _team(rows, role, extras):
     found = {(r['hersteller'], r.get('modell'), r.get('stufe')) for r in rows
              if r.get('rolle') == role and r.get('ereignis') in ('lauf_start', 'lauf_ende') and 'hersteller' in r}
     found.update((name, None, None) for name in extras if not any(item[0] == name for item in found))
-    found = {item for item in found if item[1] or not any(other[0] == item[0] and other[2] == item[2] and other[1] for other in found)}
+    # Ohne Modell zählt ein Lauf nicht extra, wenn ein Lauf derselben Stufe (oder ohne Stufe) das Modell nennt.
+    found = {item for item in found if item[1] or not any(
+        other[1] and other[0] == item[0] and (other[2] == item[2] or not item[2] or not other[2]) for other in found)}
     names = sorted(' '.join(filter(None, (maker, model if model else '(Modell unbekannt)', stage)))
                    for maker, model, stage in found)
     return names, {item[0] for item in found}
