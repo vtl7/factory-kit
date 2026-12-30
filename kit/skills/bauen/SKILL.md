@@ -61,5 +61,6 @@ Skripte liegen unter `.claude/fabrik/`. Befehle des Projekts stehen in `.fabrik/
 ## Übergabe bei jedem Halt
 
 28. Hältst du an, egal warum, schreibe ins Issue:
-    `gh api 'repos/{owner}/{repo}/issues/N/comments' -f body='Übergabe: Commit <sha>, PR #<nr>, letzter Beleg <was>, nächster Schritt <genau einer>'`.
+    `gh api 'repos/{owner}/{repo}/issues/N/comments' -F body=@<Datei>`, Inhalt: `Übergabe: Commit <sha>, PR #<nr>, letzter Beleg <was>, nächster Schritt <genau einer>`.
+    Setzt du `Wartet auf dich`, ist das dein letzter Kommentar, mit einer eigenen Zeile `Frage an dich: <eine Frage in Alltagssprache>` (am Zeilenanfang, ohne Zugangsdaten oder Pfade). Das Lagebild zeigt sie im Wortlaut.
 29. Melde dem Leitstand kurz Stand und nächsten Schritt.

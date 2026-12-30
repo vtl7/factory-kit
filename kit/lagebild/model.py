@@ -282,6 +282,19 @@ def build(snapshot, settings, now):
             if kind:
                 project_busy = True
                 row.update(kind=kind[0], reason=kind[1], action=kind[2])
+                wording = issue.get('wording', {}) if issue else {}
+                if kind[0] == 'Vorfall':
+                    value, label = wording.get('vorschlag'), 'Vorschlag'
+                elif kind[0] == 'Abnahme':
+                    value, label = (wording.get('pruefen'), 'Zu prüfen') if wording.get('pruefen') else (
+                        wording.get('frage'), 'Frage')
+                elif kind[0] in ('Festgefahren', 'Wartet auf dich'):
+                    value, label = (wording.get('frage'), 'Frage') if wording.get('frage') else (
+                        wording.get('pruefen'), 'Zu prüfen')
+                else:
+                    value, label = None, ''
+                if value:
+                    row['reason'] = '%s: „%s“' % (label, value)
                 if waiting:
                     row['target'] = _session_target(local[0], 'session')
                 else:
