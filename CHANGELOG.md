@@ -8,6 +8,10 @@ Solange die Hauptnummer 0 ist, kann jede Nebenversion (0.x) Inkompatibles mitbri
 
 ## Unveröffentlicht
 
+### Hinzugefügt
+
+- Lagebild, Scheibe 4: `fabrik lagebild` zeigt auf einer lokalen Seite über alle Projekte, wo der Product Owner gebraucht wird und was läuft. `fabrik init` trägt dafür jedes Projekt in eine lokale Liste ein. Das Lagebild zeigt nur an und wird nicht in Projekte kopiert.
+
 ### Geändert
 
 - Die Skills `auftrag`, `bauen` und `abnahme` entfernen Labels mit `.claude/fabrik/labels.py remove` statt mit `gh api -X DELETE`. Ein Schutz, der alle Löschaufrufe sperrt, hält sie damit nicht mehr an. Das Skript entfernt nur die Spalten-Labels, `nachts` und `Wartet auf dich`, nie Risikostufe, `Vorfall` oder `Prüfung: Claude allein`.

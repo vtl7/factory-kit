@@ -52,7 +52,8 @@ class RepoCase(unittest.TestCase):
         self.tmp = Path(tempfile.mkdtemp(prefix="fabrik-test-"))
         self.usage_log = self.tmp / "usage.jsonl"
         patcher = mock.patch.dict(os.environ, FABRIK_USAGE_LOG=str(self.usage_log),
-                                  FABRIK_DATEN_FILE=str(self.tmp / "daten.yml"))
+                                  FABRIK_DATEN_FILE=str(self.tmp / "daten.yml"),
+                                  FABRIK_PROJECTS_FILE=str(self.tmp / "projekte.json"))
         patcher.start()
         self.addCleanup(patcher.stop)
         os.environ.pop("CLAUDE_CODE_REMOTE", None)  # die Tests laufen auch in Cloud-Sitzungen

@@ -1,6 +1,6 @@
 # Datensammlung, Lagebild und Auswertung – Konzept
 
-Stand 30. Dezember 2026. Das Konzept ist abgeschlossen, gebaut sind davon die Scheiben 1 bis 3. Jede weitere [Scheibe](#scheiben) braucht vor dem Bau ein Auftragsblatt. Bei Widerspruch gilt [`KONZEPT.md`](../KONZEPT.md).
+Stand 30. Dezember 2026. Das Konzept ist abgeschlossen, gebaut sind davon die Scheiben 1 bis 4. Jede weitere [Scheibe](#scheiben) braucht vor dem Bau ein Auftragsblatt. Bei Widerspruch gilt [`KONZEPT.md`](../KONZEPT.md).
 
 ## Ziel
 
@@ -135,7 +135,7 @@ Titel, Texte, Kommentare, Branch-Namen, Kontonamen und eigene Labels eines Proje
 | `fabrik daten status` | Was gesammelt wird, wohin, Größe des Puffers, letzter Versand, eingetragene Projekte |
 | `fabrik daten senden` | Puffer ins Daten-Repo schieben |
 | `fabrik daten sammeln` | Abzüge aus GitHub für alle eingetragenen Projekte. Projekte mit `daten: aus` im Hauptzweig werden übersprungen, nicht erreichbare gemeldet (Exitcode 1) |
-| `fabrik lagebild` | Startet den kleinen lokalen Server, falls er nicht läuft, und öffnet das [Lagebild](#das-lagebild). Noch nicht gebaut |
+| `fabrik lagebild` | Startet den kleinen lokalen Server, falls er nicht läuft, und öffnet das [Lagebild](#das-lagebild) |
 | `fabrik auswertung` | Rechnet die Kennzahlen und gibt sie als Text für die KI aus, siehe [Auswertung](#die-auswertung). Noch nicht gebaut |
 
 Einen Schalter gibt es nicht: Lagebild und Auswertung laufen nur, wenn sie jemand aufruft.
@@ -321,10 +321,10 @@ Gebaut:
 1. **Ereignisformat und Puffer:** Prüfer für das Format, `usage.py` schreibt in den Puffer, das bestehende `usage.jsonl` wird übernommen.
 2. **Daten-Repo:** `einrichten`, `senden`, `status`, Eintrag durch `fabrik init`, Sperre bei öffentlichem Repo.
 3. **GitHub-Abzüge:** `sammeln` für Urteile, Issues, PRs, Reverts, Eingriffe und die Puffer-Kommentare aus Cloud-Sitzungen.
+4. **Lagebild: sehen.** `fabrik lagebild` mit Server, laufender Aktualisierung und allen Zuständen bei Alter und Ausfall. Lokale Projektliste, Adapter für Claude Code, Zuordnung über den Branch-Namen. Gruppen „Gebraucht“ und „Läuft“, mit Schritt, Name der Sitzung und Links zu GitHub. Ruht eine Sitzung oder fehlt sie, steht das bis Scheibe 5 in ihrer Zeile unter „Läuft“. Der Code liegt unter `kit/lagebild/` und wird nicht in Projekte kopiert. Agent und Modell zeigt die Zeile erst mit Scheibe 5, die sie mitschreibt. Zeiten und Port stehen in `~/.config/fabrik/lagebild.yml`, die Projektliste in `~/.config/fabrik/projekte.json`.
 
 Noch zu bauen, in dieser Reihenfolge. Jede Scheibe nützt für sich:
 
-4. **Lagebild: sehen.** `fabrik lagebild` mit Server, laufender Aktualisierung und allen Zuständen bei Alter und Ausfall. Lokale Projektliste, Adapter für Claude Code, Zuordnung über den Branch-Namen. Gruppen „Gebraucht“ und „Läuft“, mit Schritt, Name der Sitzung und Links zu GitHub. Ruht eine Sitzung oder fehlt sie, steht das bis Scheibe 5 in ihrer Zeile unter „Läuft“.
 5. **Lagebild: hinführen.** Die Kit-Skripte schreiben Zuordnung, Scheibe, Agent, Modell und Leitstand mit. Der Klick öffnet Sitzung oder Leitstand. Dazu die Gruppe „Nachsehen“. Mit dieser Scheibe wird in `KONZEPT.md` der Satz „Nur dort schreibt der Product Owner“ geändert, sinngemäß: Aufträge gibt er im Leitstand, Rückfragen beantwortet er in der Sitzung, die sie stellt.
 6. **Fehlende Daten.** Modell von Claude, Beginn des Baus und verlässliche Größe kommen in die Sammlung. Sie steht vor Scheibe 7, weil diese Angaben bei jedem Auftrag fehlen, der vorher läuft.
 7. **Lagebild: vorausschauen.** „Als Nächstes“, „Liegt lange“, Halt am Kontingent und die Frage an den Product Owner im Wortlaut, mit der festen Zeile in Abnahme-Kommentar und Vorfall-Issue.
@@ -338,16 +338,21 @@ Ein kurzer Versuch mit eigenen Testsitzungen, bevor das Auftragsblatt bestätigt
 
 | Scheibe | Offen |
 | --- | --- |
-| 4 | Erscheinen geplante Aufgaben und kopflose Läufe in `claude agents --json`? |
-| 4 | Was zeigt die Abfrage nach geschlossenem Fenster oder beendeter App, und was bei einer Planfreigabe? |
-| 4 | Wie kommt die Seite mit möglichst wenig Handgriffen in die Claude-App? Läuft der Server weiter, wenn die Sitzung endet, aus der er gestartet wurde? Klappt es nicht, öffnet sich die Seite im normalen Browser |
-| 4 | Aktualisiert sich die Seite auch, wenn sie im Hintergrund liegt? |
 | 5 | Öffnet `claude://resume` die Sitzung auch über den Klick auf der Seite? Geprüft ist dieser Link bisher nur direkt über macOS |
 | 5 | Klappen Kopieren und Öffnen mit demselben Klick, und steht der Satz in der neuen Sitzung wirklich schon im Eingabefeld? |
 | 5 | Was passiert beim Klick auf eine laufende Sitzung aus dem Terminal? |
 | 5 | Liefert die installierte Version das Modell an den Stufen-Hook (laut Doku ab 2.1.345), auch bei Subagenten? |
 | 5 | Woran erkennt ein Kit-Skript sicher, dass es im Leitstand läuft? |
 | 6 | Woher kommen Modell und Baubeginn in Cloud-Sitzungen? |
+
+Vor Scheibe 4 geprüft, mit eigenen Testsitzungen und einer Attrappe statt des Modells:
+
+- Kopflose Läufe erscheinen in `claude agents --json`, solange sie laufen. Von anderen Sitzungen sind sie nicht zu unterscheiden.
+- Nach geschlossenem Terminalfenster verschwindet die Sitzung aus der Liste. Eine Planfreigabe steht als wartend mit `permission prompt`, eine Rückfrage mit `input needed`.
+- Ein abgekoppelt gestarteter Server läuft weiter, wenn die Sitzung endet, aus der er gestartet wurde. `fabrik lagebild` öffnet die Seite im Standardbrowser. Im Browser-Bereich der Claude-App lässt sie sich über ihre Adresse öffnen.
+- Liegt die Seite im Hintergrund, darf der Browser ihren Takt auf bis zu eine Minute drosseln. Der Server frischt deshalb nach der letzten Anfrage noch 90 Sekunden lang weiter auf.
+
+Offen sind geplante Aufgaben und das Verhalten bei beendeter App.
 
 Später: freiwillige Bewertung einer Lieferung, Benachrichtigung bei neuen Einträgen, die nur bei GitHub stehen, Adapter für andere Agenten.
 

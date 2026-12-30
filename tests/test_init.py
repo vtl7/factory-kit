@@ -54,6 +54,23 @@ class InitCase(RepoCase):
 
 
 class InitTest(InitCase):
+    def test_init_enters_the_project_for_the_dashboard_and_copies_none_of_it(self):
+        git(self.repo, "remote", "add", "origin", "https://github.com/own/probe.git")
+        code, out = self.fabrik("init", "--yes", "--no-github")
+        self.assertEqual(code, 0, out)
+        entries = json.loads((self.tmp / "projekte.json").read_text(encoding="utf-8"))["projekte"]
+        self.assertEqual([(e["repo"], e["ordner"]) for e in entries], [("own/probe", str(self.repo.resolve()))])
+        copied = [p.name for p in (self.repo / ".claude").rglob("*")]
+        for path in (ROOT / "kit" / "lagebild").iterdir():
+            if path.name != "__init__.py" and path.is_file():
+                self.assertNotIn(path.name, copied)
+        self.assertNotIn("lagebild", copied)
+
+    def test_init_without_remote_enters_nothing(self):
+        code, out = self.fabrik("init", "--yes", "--no-github")
+        self.assertEqual(code, 0, out)
+        self.assertFalse((self.tmp / "projekte.json").exists())
+
     def test_init_creates_everything(self):
         code, out = self.fabrik("init", "--yes")
         self.assertEqual(code, 0, out)
