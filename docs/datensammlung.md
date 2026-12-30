@@ -295,7 +295,7 @@ Festlegungen, die der Bau getroffen hat:
 - **Dauer:** vom ersten `lauf_start` beim Bauen bis zum letzten Merge ohne Reverts.
 - **Deutlicher Unterschied:** Das Intervall der Differenz (Newcombe, aus Wilson) enthält die 0 nicht, bei mindestens 5 Fällen je Seite. Nur Anteile werden so beurteilt, Dauer und Verbrauch stehen ohne Urteil.
 - **Umgesetzt** ist ein angenommener Vorschlag mit dem Schließen seines Issues, bei Änderungen am Rechner mit dem Eintrag. Vorschläge ans Kit lassen sich nur beurteilen, wenn das Kit selbst eingetragen ist. Wann ein Projekt die Änderung mit `fabrik init` übernommen hat, fließt nicht ein.
-- **Eingriffe** zählen nur, soweit sie als Kommentar `Eingriff:` festgehalten sind.
+- **Eingriffe** zählen nur, soweit sie als Kommentar `Eingriff:` festgehalten sind. Vor Kit 0.7.0 gab es diese Kommentare nicht, ältere Aufträge wirken deshalb selbstständiger.
 
 ### Ablauf
 

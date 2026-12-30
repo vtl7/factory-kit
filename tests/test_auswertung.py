@@ -246,3 +246,14 @@ class SetupTableTest(unittest.TestCase):
         for block in text.split('\n\n'):
             table = [line for line in block.splitlines() if line.startswith('|')]
             self.assertEqual(len({line.count('|') for line in table}) <= 1, True, block)
+
+
+class FormatTest(unittest.TestCase):
+    def test_numbers_are_short_and_unknown_halts_are_not_zero(self):
+        self.assertEqual(a.number(8 / 19), '0,42')
+        self.assertEqual(a.number(4), '4')
+        self.assertEqual(a.number(10), '10')
+        data = {'projects': {'probe': {'repo': 'own/probe'}}, 'events': {'probe': []}, 'entries': [], 'invalid': 0,
+                'snapshots': {'probe': [{'schema': 1, 'projekt': 'probe', 'stand': STAMP, 'issues': [issue()],
+                                         'prs': [pr()]}]}}
+        self.assertIn('| unbekannt (0 Fälle) | unbekannt | Punkte 1, Tokens 1, Halt 1 |', a.report(data))

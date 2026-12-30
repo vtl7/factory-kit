@@ -200,11 +200,22 @@ def share(k, n):
     return '%d/%d = %d %% (%d–%d %%)' % (k, n, round(100 * k / n), round(100 * lo), round(100 * hi))
 
 
+def number(value):
+    """German decimal comma, at most two decimals."""
+    return ('%.2f' % value).rstrip('0').rstrip('.').replace('.', ',')
+
+
 def median(values, unit=''):
     if not values:
         return 'unbekannt (0 Fälle)'
     value = statistics.median(values)
-    return 'Median %s%s (n=%d)' % (('%g' % value).replace('.', ','), (' ' + unit) if unit else '', len(values))
+    return 'Median %s%s (n=%d)' % (number(value), (' ' + unit) if unit else '', len(values))
+
+
+def _points(group):
+    known = [o for o in group if o['points'] is not None]
+    lower = sum(o['lower'] for o in known)
+    return median([o['points'] for o in known], 'Punkte') + ('; davon %d nur Untergrenze' % lower if lower else '')
 
 
 def _duration(values):
@@ -220,7 +231,7 @@ def _metric(values, name):
         known = [o for o in values if o['rounds'] is not None]
         text = share(sum(o['rounds'] == 0 for o in known), len(known))
         avg = statistics.mean(o['rounds'] for o in known) if known else None
-        return text + ('; %d unbekannt' % (len(values)-len(known)) if len(values) != len(known) else '') + ('; Ø %s Runden (n=%d)' % (('%g' % avg).replace('.', ','), len(known)) if known else '')
+        return text + ('; %d unbekannt' % (len(values)-len(known)) if len(values) != len(known) else '') + ('; Ø %s Runden (n=%d)' % (number(avg), len(known)) if known else '')
     if name == 'eingriffe':
         return share(sum(not o['intervention'] for o in values), len(values))
     if name == 'schaden':
@@ -368,7 +379,7 @@ def report(data, kit_repo=None):
                          key=lambda row: (-len(row[1]), row[0]))
         def avg_rounds(group):
             values = [o['rounds'] for o in group if o['rounds'] is not None]
-            return ('Ø %s (n=%d)' % (('%g' % statistics.mean(values)).replace('.', ','), len(values))) if values else 'unbekannt (0 Fälle)'
+            return ('Ø %s (n=%d)' % (number(statistics.mean(values)), len(values))) if values else 'unbekannt (0 Fälle)'
         lines.append(_table(('Aufstellung', 'Aufträge', 'ohne Runde', 'Ø Runden', 'ohne Eingriff', 'mit Schaden', 'Dauer (Median)'),
                             [(name, len(group), _metric(group, 'runden').split('; Ø')[0], avg_rounds(group), _metric(group, 'eingriffe'), _metric(group, 'schaden'), _metric(group, 'dauer')) for name, group in groups]))
         lines.append('')
@@ -377,12 +388,12 @@ def report(data, kit_repo=None):
             points = [o['points'] for o in group if o['points'] is not None]
             tokens = [o['tokens_out'] for o in group if o['tokens_out'] is not None]
             known = [o for o in group if o['halts'] is not None]
-            second.append((name, median(points, 'Punkte') + '; davon %d nur Untergrenze' % sum(o['lower'] for o in group if o['points'] is not None),
+            second.append((name, _points(group),
                            median(tokens), share(sum(o['halts'] > 0 for o in known), len(known)),
-                           sum(o['halts'] for o in known), '%d Punkte, %d Tokens, %d Halt' % (len(group)-len(points), len(group)-len(tokens), len(group)-len(known))))
+                           sum(o['halts'] for o in known) if known else 'unbekannt', 'Punkte %d, Tokens %d, Halt %d' % (len(group)-len(points), len(group)-len(tokens), len(group)-len(known))))
         lines.append(_table(('Aufstellung', 'Partnerpunkte je Auftrag', 'Ausgabe-Tokens', 'Aufträge mit Halt', 'Halte gesamt', 'unbekannt'), second))
         lines += ['', _table(('Aufstellung', 'Größe', 'Stufe'), [(name, _mix(group).split('; ')[0], _mix(group).split('; ')[1]) for name, group in groups]),
-                  '', 'Anhaltspunkt, keine Rangliste. Eingriffe zählen nur, soweit als Kommentar „Eingriff:“ festgehalten.',
+                  '', 'Anhaltspunkt, keine Rangliste. Eingriffe zählen nur, soweit als Kommentar „Eingriff:“ festgehalten; vor Kit 0.7.0 gab es diese Kommentare nicht.',
                   '', '## Wechsel der Aufstellung', '']
         appearances = {}
         for project, rows in data['events'].items():
