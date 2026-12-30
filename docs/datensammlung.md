@@ -1,6 +1,6 @@
 # Datensammlung, Lagebild und Auswertung – Konzept
 
-Stand 30. Dezember 2026. Das Konzept ist abgeschlossen, gebaut sind davon die Scheiben 1 bis 3. Jede weitere [Scheibe](#scheiben) braucht vor dem Bau ein Auftragsblatt. Bei Widerspruch gilt [`KONZEPT.md`](../KONZEPT.md).
+Stand 30. Dezember 2026. Das Konzept ist abgeschlossen, gebaut sind davon die Scheiben 1 bis 3 und 6. Jede weitere [Scheibe](#scheiben) braucht vor dem Bau ein Auftragsblatt. Bei Widerspruch gilt [`KONZEPT.md`](../KONZEPT.md).
 
 ## Ziel
 
@@ -44,11 +44,24 @@ Zwei Arten von Daten, zwei Wege:
 
 **Nur lokal vorhanden.** Partnerläufe mit Tokens, Punkten und Sitzungszahl, Kontingentstände, Bremsentscheidungen und das Zurücksetzen von Rundenbudgets (`~/.fabrik/usage.jsonl`). Die Kit-Skripte im Projekt schreiben sie als Ereignisse in einen lokalen Puffer und senden sie ins Daten-Repo.
 
-**Was noch fehlt** und mit Scheibe 6 kommt:
+**Was Claude selbst tut.** Claudes Bau und Prüfung stehen wie Partnerläufe als `lauf_start` und `lauf_ende` im Puffer, mit `hersteller: claude`. Der Beginn des Baus eines Auftrags ist der früheste `lauf_start` mit `rolle: bauen`.
 
-- das Modell von Claude beim Bauen und Prüfen, bisher ist es nur bei Partnerläufen erfasst
-- der Beginn des Baus, auch wenn Claude selbst baut
-- eine verlässliche Größe: Sie steht nur im Abzug, wenn das Auftragsblatt sie lesbar nennt
+| Schritt | Wer schreibt | Modell |
+| --- | --- | --- |
+| `build.py start` oder `wait` meldet, dass Claude baut | `lauf_start` | noch unbekannt |
+| `build.py claude`, ruft, wer baut | `lauf_start`, falls noch keiner offen ist | des Aufrufers |
+| `build.py claude-fertig` | `lauf_ende` mit Dauer: `gruen`, `ohne_aenderung` oder `abgebrochen` | aus `build.py claude` |
+| `review.py prompt` | `lauf_start` mit `rolle: pruefen` | noch unbekannt |
+| `review.py pruefer`, ruft der prüfende Subagent | nichts, merkt nur das Modell | des Subagenten |
+| `review.py record --reviewer claude` | `lauf_ende` mit Dauer, `gruen`. Das Urteil steht im Abzug | aus `review.py pruefer` |
+
+Das Modell steht deshalb verlässlich am `lauf_ende`. Claude-Läufe haben weder `zaehler` noch `kontingent`. Design-Entwürfe und freie Prüfungen durch Claude werden nicht erfasst.
+
+**Woher das Modell kommt.** Claude Code gibt dem Stufen-Hook das Feld `model`, im Subagenten dessen eigenes ([Doku](https://code.claude.com/docs/en/hooks), ab Version 2.1.345). Der Hook merkt es je Sitzung und Agent unter `~/.fabrik/sitzungen/<Sitzung>.json`, dazu nur den Aufruf von `build.py claude` und `review.py pruefer`. Die Skripte finden ihre Sitzung über `CLAUDE_CODE_SESSION_ID`. Ist das Modell unbekannt, fehlt das Feld: bei älteren Versionen, ohne Hook oder wenn der Befehl nicht aufgerufen wurde. Geraten wird nie, und auf Entscheidung und Ausgabe des Hooks hat das Merken keinen Einfluss.
+
+**Cloud.** Baubeginn und Läufe schreiben die Skripte selbst, sie reisen mit dem Puffer-Kommentar. Das Modell braucht den Hook aus dem Repo. Den führen Cloud-Sitzungen mit genau einem Repo aus, Threads in Cloud-Projekten und Sitzungen mit mehreren Repos nicht ([Doku](https://code.claude.com/docs/en/cloud-environments)). Dort fehlt das Modell.
+
+**Größe.** Das Auftragsblatt nennt sie in einer eigenen Zeile `Größe: S`, `M` oder `L`. Der Abzug liest diese Zeile vorrangig, ältere Blätter wie bisher.
 
 ## Aufbau
 
@@ -321,12 +334,12 @@ Gebaut:
 1. **Ereignisformat und Puffer:** Prüfer für das Format, `usage.py` schreibt in den Puffer, das bestehende `usage.jsonl` wird übernommen.
 2. **Daten-Repo:** `einrichten`, `senden`, `status`, Eintrag durch `fabrik init`, Sperre bei öffentlichem Repo.
 3. **GitHub-Abzüge:** `sammeln` für Urteile, Issues, PRs, Reverts, Eingriffe und die Puffer-Kommentare aus Cloud-Sitzungen.
+6. **Fehlende Daten:** Modell von Claude, Beginn des Baus und verlässliche Größe.
 
-Noch zu bauen, in dieser Reihenfolge. Jede Scheibe nützt für sich:
+Noch zu bauen. Jede Scheibe nützt für sich:
 
 4. **Lagebild: sehen.** `fabrik lagebild` mit Server, laufender Aktualisierung und allen Zuständen bei Alter und Ausfall. Lokale Projektliste, Adapter für Claude Code, Zuordnung über den Branch-Namen. Gruppen „Gebraucht“ und „Läuft“, mit Schritt, Name der Sitzung und Links zu GitHub. Ruht eine Sitzung oder fehlt sie, steht das bis Scheibe 5 in ihrer Zeile unter „Läuft“.
 5. **Lagebild: hinführen.** Die Kit-Skripte schreiben Zuordnung, Scheibe, Agent, Modell und Leitstand mit. Der Klick öffnet Sitzung oder Leitstand. Dazu die Gruppe „Nachsehen“. Mit dieser Scheibe wird in `KONZEPT.md` der Satz „Nur dort schreibt der Product Owner“ geändert, sinngemäß: Aufträge gibt er im Leitstand, Rückfragen beantwortet er in der Sitzung, die sie stellt.
-6. **Fehlende Daten.** Modell von Claude, Beginn des Baus und verlässliche Größe kommen in die Sammlung. Sie steht vor Scheibe 7, weil diese Angaben bei jedem Auftrag fehlen, der vorher läuft.
 7. **Lagebild: vorausschauen.** „Als Nächstes“, „Liegt lange“, Halt am Kontingent und die Frage an den Product Owner im Wortlaut, mit der festen Zeile in Abnahme-Kommentar und Vorfall-Issue.
 8. **Auswertung.** `fabrik auswertung` mit Kennzahlen, Unsicherheit und auffälligen Aufträgen, der Skill dazu, die Einträge im Daten-Repo, die Prüfung gegen die Wortliste und die Zeile „Auswertung lohnt sich“ im Lagebild.
 
@@ -345,9 +358,7 @@ Ein kurzer Versuch mit eigenen Testsitzungen, bevor das Auftragsblatt bestätigt
 | 5 | Öffnet `claude://resume` die Sitzung auch über den Klick auf der Seite? Geprüft ist dieser Link bisher nur direkt über macOS |
 | 5 | Klappen Kopieren und Öffnen mit demselben Klick, und steht der Satz in der neuen Sitzung wirklich schon im Eingabefeld? |
 | 5 | Was passiert beim Klick auf eine laufende Sitzung aus dem Terminal? |
-| 5 | Liefert die installierte Version das Modell an den Stufen-Hook (laut Doku ab 2.1.345), auch bei Subagenten? |
 | 5 | Woran erkennt ein Kit-Skript sicher, dass es im Leitstand läuft? |
-| 6 | Woher kommen Modell und Baubeginn in Cloud-Sitzungen? |
 
 Später: freiwillige Bewertung einer Lieferung, Benachrichtigung bei neuen Einträgen, die nur bei GitHub stehen, Adapter für andere Agenten.
 

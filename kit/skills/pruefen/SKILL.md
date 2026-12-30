@@ -23,7 +23,7 @@ Sprich GitHub nur über `gh api` an, wie im Skill `bauen` beschrieben. Die Kurzb
 
 6. Hole den Prompt mit den Argumenten aus `run` und speichere ihn wie hier gezeigt. `python3 .claude/fabrik/review.py prompt --pr <PR> > /tmp/fabrik-pruefung-<PR>.md`.
 7. Prüfe Claudes Wochenverbrauch vor jedem neuen Auftrag und vor jedem Claude-Einsatz in diesem Skill, auch nachts. Starte nur unter 70 %. Ab 25 % darf der Verbrauch dem verstrichenen Wochenanteil höchstens 10 Prozentpunkte voraus sein. Bei Claude-Bremse schreibe die Übergabe und halte an. Sonst starte einen frischen Subagenten ohne deinen Bauverlauf mit dem Modell aus der Zeile „Modell für den Subagenten“.
-8. Gib ihm nur den Inhalt dieser Datei und den Auftrag, nur lesend zu prüfen.
+8. Gib ihm nur den Inhalt dieser Datei und den Auftrag, nur lesend zu prüfen. Der Aufruf `review.py pruefer` am Anfang der Datei gehört dazu: Er vermerkt lokal sein Modell. Rufe ihn nicht selbst auf.
 9. Der Subagent übernimmt `pruef_id` unverändert aus dem Prompt in seine JSON-Antwort mit `urteil`, `kriterien` (je ein Eintrag mit `nr` und `satz`), `funde` und `frage`. Speichere seine Antwort unverändert in eine Datei.
 10. Übernimm ein explizites `--issue` auch beim Eintragen des Urteils. `python3 .claude/fabrik/review.py record --pr <PR> --reviewer claude --file <Datei>`.
 11. Das Skript setzt das Label `Prüfung: Claude allein` an PR und Issue nur, wenn Claude auch gebaut hat.
