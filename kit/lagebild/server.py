@@ -62,7 +62,8 @@ class State:
     def _sessions(self):
         found = claude.sessions(self.config.zeitlimit_s)
         with self.lock:  # alle laufenden, auch die außerhalb der Projekte: keine davon zweimal öffnen
-            self.live = {x['session']: {'name': x['name'], 'open': x['open']} for x in found if x['session']}
+            self.live = {x['session']: {'name': x['name'], 'open': x['open']}
+                         for x in found if x['session'] and x['running']}
         return claude.locate(found, self.projects_load(), self.records)
 
     def _read_records(self):

@@ -26,6 +26,7 @@ import json
 import os
 import re
 import stat
+import subprocess
 import sys
 import tempfile
 import time
@@ -184,10 +185,13 @@ def repo_of_url(url, host_args=()):
 
 def repo_of_folder(folder):
     """'konto/name', auf einem eigenen GitHub-Server 'host/konto/name'. Für Kit-Skripte und Lagebild."""
-    code, out, _ = lib.run(["git", "remote", "get-url", "origin"], cwd=str(folder), timeout=GIT_TIMEOUT_S)
-    if code != 0:
+    try:
+        code, out, _ = lib.run(["git", "remote", "get-url", "origin"], cwd=str(folder), timeout=GIT_TIMEOUT_S)
+        if code != 0:
+            return None
+        host_args = lib.own_host(folder)
+    except (OSError, subprocess.SubprocessError):
         return None
-    host_args = lib.own_host(folder)
     repo = repo_of_url(out.strip(), host_args)
     return "/".join(repo.split("/")[-2:]) if repo and not host_args else repo
 

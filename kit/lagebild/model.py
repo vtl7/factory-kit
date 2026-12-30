@@ -148,6 +148,8 @@ def build(snapshot, settings, now):
                      else 'Sitzungen noch nicht gelesen.')
     session_data = sessions.get('data', []) if fresh_sessions else []
     kept, live = snapshot.get('kept', ()), snapshot.get('live', {})
+    # Was die letzte Liste als zu öffnen zeigte, kann inzwischen im Terminal laufen: Veraltet zählt nur „nein“.
+    known = live if fresh_sessions else {sid: s for sid, s in live.items() if not s.get('open', True)}
     grouped, ordered = {}, {}
     for entry in snapshot.get('records', ()):
         ordered.setdefault((entry['projekt'].lower(), entry['auftrag']), []).append(entry)
@@ -203,7 +205,7 @@ def build(snapshot, settings, now):
                         [r['zeit'] for r in records]) if issue else None
             step, step_name, details = _step(pr)
             # Ohne frische Liste ist unbekannt, ob eine Sitzung im Terminal läuft: keine wird fortgesetzt.
-            record, build_target = _builder(local, records, kept if fresh_sessions else (), live)
+            record, build_target = _builder(local, records, kept if fresh_sessions else (), known)
             part = _slice(record.get('scheibe')) if record else None
             if part and not (pr and pr['verdicts']):
                 details.insert(0, 'Teil %d von %d' % part)

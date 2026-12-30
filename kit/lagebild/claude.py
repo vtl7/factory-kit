@@ -58,7 +58,7 @@ def sessions(timeout):
             state = 'unbekannt'
         result.append({'agent': 'claude-code', 'session': item.get('sessionId') or item.get('id') or '',
                        'name': item.get('name') or '', 'folder': item['cwd'], 'state': state,
-                       'open': _openable(item)})
+                       'open': _openable(item), 'running': type(item.get('pid')) is int})
     return result
 
 

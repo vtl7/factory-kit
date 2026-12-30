@@ -5,6 +5,7 @@ import io
 import json
 import os
 import shutil
+import subprocess
 import sys
 import time
 import unittest
@@ -94,6 +95,11 @@ class NoteTest(NoteCase):
             git(self.repo, "remote", "set-url", "origin", url)
             sessions.note(self.repo, issue=3)
             self.assertEqual(self.record()["projekt"], projects.repo_of_folder(self.repo), url)
+
+    def test_a_slow_git_is_no_project_and_no_error(self):
+        slow = subprocess.TimeoutExpired(["git"], 5)
+        with mock.patch.object(lib, "run", side_effect=slow):
+            self.assertIsNone(sessions.repo_of_folder(self.repo))
 
     def test_project_names(self):
         for url, name in (("git@" + "github.com:o/beispiel-shop.git", "o/beispiel-shop"),

@@ -144,6 +144,9 @@ class NeverOpenARunningTerminalSessionTest(unittest.TestCase):
     def test_stale_sessions_resume_nothing(self):
         work = snapshot([issue(['In Arbeit'])], records=[record()], kept=[BUILD_ID], at=1)
         self.assertEqual(rows(work)['laeuft'][0]['target']['kind'], 'github')
+        for seen, kind in ((True, 'github'), (False, 'nur_name')):  # zuletzt in der App oder im Terminal
+            work['live'] = {BUILD_ID: {'name': 'Bau', 'open': seen}}
+            self.assertEqual(rows(work)['laeuft'][0]['target']['kind'], kind)
         need = snapshot([issue(['Wartet auf dich'])], lead=LEAD_ID, kept=[LEAD_ID], at=1)
         self.assertEqual(rows(need)['gebraucht'][0]['target']['kind'], 'unklar')
         desktop = Desktop()
@@ -316,6 +319,14 @@ class ClickTest(unittest.TestCase):
 
     def test_a_short_body_does_not_hang_for_ever(self):
         self.assertEqual(server.Handler.timeout, 10)
+
+    def test_only_running_sessions_count_as_live(self):
+        found = [{'session': BUILD_ID, 'name': 'A', 'open': True, 'running': False},
+                 {'session': LEAD_ID, 'name': 'B', 'open': False, 'running': True}]
+        with mock.patch.object(server.claude, 'sessions', return_value=found), \
+                mock.patch.object(server.claude, 'locate', return_value=[]):
+            self.state._sessions()
+        self.assertEqual(list(self.state.live), [LEAD_ID])
 
     def test_broken_records_do_not_break_sessions(self):
         def broken():
