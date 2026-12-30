@@ -533,6 +533,14 @@ class CollectTest(DataCase):
         self.assertEqual([issue.get("groesse") for issue in self.snapshots()[0]["issues"]],
                          [None, None, "S", "M", "L", "M"])
 
+    def test_fixed_size_line_wins_over_older_forms(self):
+        texts = {1: "**Größe:** L wäre zu viel.\r\n\r\nGröße: S\r\n", 2: "Größe (geschätzt):\n\nGröße: M",
+                 3: "Größe: S, M oder L", 4: "Zeile `Größe: L` im Kriterium.\n\n**Größe:** M"}
+        self.github.add("own/probe", [node(number, body=text) for number, text in texts.items()])
+        self.call("sammeln")
+        self.assertEqual([issue.get("groesse") for issue in self.snapshots()[0]["issues"]],
+                         ["S", "M", None, "M"])
+
     def test_strangers_cannot_stop_the_collection(self):
         deep = f'<!-- {lib.BUFFER_MARK} {{"a":{"[" * 30000}{"]" * 30000}}} -->'
         self.github.add("own/probe", [node(3, comments=[note(deep, "reader", "NONE")])],

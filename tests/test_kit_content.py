@@ -71,6 +71,17 @@ class SkillTest(unittest.TestCase):
         text = (KIT / "skills/auftrag/SKILL.md").read_text(encoding="utf-8")
         self.assertIn("/issues/N/comments' -f body='Eingriff:", text)
 
+    def test_order_sheet_asks_for_the_fixed_size_line(self):
+        text = (KIT / "skills/auftrag/SKILL.md").read_text(encoding="utf-8")
+        for size in "SML":
+            self.assertIn(f"`Größe: {size}`", text)
+
+    def test_claude_runs_are_recorded_in_skills(self):
+        build = (KIT / "skills/bauen/SKILL.md").read_text(encoding="utf-8")
+        for part in ("build.py claude --issue N --slice K/N", "build.py claude-fertig --issue N --slice K/N"):
+            self.assertIn(part, build)
+        self.assertIn("review.py pruefer", (KIT / "skills/pruefen/SKILL.md").read_text(encoding="utf-8"))
+
     def test_skills_use_no_command_that_needs_graphql(self):
         for name in SKILLS:
             text = (KIT / "skills" / name / "SKILL.md").read_text(encoding="utf-8")

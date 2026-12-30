@@ -1,6 +1,11 @@
 import io
 import json
+import os
+import shutil
+import subprocess
+import sys
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from helpers import lib, FakeGh, RepoCase, pr_json, verdict_comment, CONFIG, git
@@ -295,6 +300,59 @@ class MainTest(RepoCase):
                                         "tool_input": {"command": "pytest"}}, FakeGh()), "")
         self.assertEqual(self.run_hook({"tool_name": "Write", "cwd": str(self.repo),
                                         "tool_input": {}}, FakeGh()), "")
+
+
+
+class SessionSubprocessTest(RepoCase):
+    def setUp(self):
+        super().setUp()
+        self.base = self.tmp
+        self.env = {**os.environ, "FABRIK_USAGE_LOG": str(self.base / "usage.jsonl")}
+        self.payload = {"tool_name": "Bash", "cwd": str(self.base), "session_id": "session-1",
+                        "model": "claude-sonnet-4", "tool_input": {"command": "python3 fabrik/build.py claude --issue 3"}}
+
+    def run_script(self, scripts, payload=None):
+        return subprocess.run([sys.executable, str(scripts / "stage_hook.py")],
+                              input=json.dumps(payload or self.payload), text=True,
+                              capture_output=True, env=self.env, cwd=self.base, timeout=3)
+
+    def check_quiet(self, scripts):
+        result = self.run_script(scripts)
+        self.assertEqual((result.stdout, result.stderr, result.returncode), ("", "", 0))
+
+    def test_pass_and_storage_failures_keep_output(self):
+        scripts = Path(hook.__file__).parent
+        self.check_quiet(scripts)
+        folder = self.base / "sitzungen" / "session-1"
+        path = folder / "haupt.json"
+        self.assertEqual(json.loads(path.read_text())["modell"], "claude-sonnet-4")
+        path.write_text("broken")
+        self.check_quiet(scripts)
+        self.assertEqual(json.loads(path.read_text())["modell"], "claude-sonnet-4")
+        path.unlink()
+        path.mkdir()
+        self.check_quiet(scripts)
+        path.rmdir()
+        os.mkfifo(path)
+        self.check_quiet(scripts)
+        shutil.rmtree(folder.parent)
+        folder.parent.write_text("not a directory")
+        self.check_quiet(scripts)
+        folder.parent.unlink()
+        folder.parent.mkdir(mode=0o500)
+        self.check_quiet(scripts)
+        copy = self.base / "copy"
+        copy.mkdir()
+        for name in ("stage_hook.py", "fabrik_lib.py", "risk.py"):
+            shutil.copyfile(scripts / name, copy / name)
+        self.check_quiet(copy)
+
+    def test_deny_output_unchanged(self):
+        self.payload["cwd"] = str(self.repo)
+        self.payload["tool_input"]["command"] = "git push origin main"
+        result = self.run_script(Path(hook.__file__).parent)
+        self.assertEqual((result.returncode, result.stderr), (0, ""))
+        self.assertEqual(json.loads(result.stdout)["hookSpecificOutput"]["permissionDecision"], "deny")
 
 
 if __name__ == "__main__":

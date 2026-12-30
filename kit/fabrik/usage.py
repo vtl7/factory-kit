@@ -117,6 +117,16 @@ def log(root, event, manufacturer, role, quota, model=None, stage=None, issue=No
         print(f"Warnung: Nutzungsprotokoll konnte nicht geschrieben werden: {exc}", file=sys.stderr)
 
 
+def log_claude(root, event, role, stage, issue=None, pr=None, model=None, decision=None,
+               duration=None, slice_spec=None):
+    """Protokolliert einen Claude-Lauf ohne Kontingentabfrage."""
+    try:
+        log(root, event, "claude", role, lib.parse_quota(""), model=model, stage=stage,
+            issue=issue, pr=pr, decision=decision, duration=duration, slice_spec=slice_spec)
+    except Exception as exc:
+        print(f"Warnung: Claude-Lauf konnte nicht protokolliert werden: {exc}", file=sys.stderr)
+
+
 def partner_blocked(root, partner, role, quota, stage, issue=None, pr=None, *, hit_limit=False, model=None):
     if not hit_limit and not lib.quota_exhausted(quota):
         return None

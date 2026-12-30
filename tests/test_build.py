@@ -15,7 +15,9 @@ from unittest import mock
 
 from helpers import KIT_SCRIPTS, RepoCase, git, git_version, lib, pr_json, quota_json, write_gh
 import build
+import events
 import review
+import sessions
 
 
 class BuildCase(RepoCase):
@@ -66,6 +68,65 @@ esac
 
 
 class BuildTest(BuildCase):
+    def test_claude_finish_without_changes_and_cancel(self):
+        for flag, expected in (([], "ohne_aenderung"), (["--abgebrochen"], "abgebrochen")):
+            self.call("claude", "--issue", "3", "--slice", "1/2")
+            self.call("claude-fertig", "--issue", "3", "--slice", "1/2", *flag)
+            self.assertEqual(self.usage()[-1]["entscheidung"],
+                             "abgebrochen" if flag else "Exitcode 8")
+            entry = self.usage()[-1]
+            buffered = events.buffer_path(self.usage_log.parent, entry["repo"])
+            self.assertEqual(json.loads(buffered.read_text().splitlines()[-1])["ergebnis"], expected)
+
+    def test_corrupt_claude_state_does_not_stop_later_runs(self):
+        (self.repo / ".git" / "fabrik").mkdir(exist_ok=True)
+        (self.repo / ".git" / "fabrik" / "claude.json").write_text("kaputt")
+        self.call("claude", "--issue", "3", "--slice", "1/2")
+        self.assertEqual(self.usage()[-1]["ereignis"], "lauf_start")
+
+    def test_announced_claude_build_has_no_stage_yet(self):
+        self.start(3)
+        announced = [e for e in self.usage() if e["hersteller"] == "claude"][-1]
+        self.assertIsNone(announced["stufe"])
+        self.call("claude", "--issue", "3", "--slice", "1/2", "--eskalation")
+        self.call("claude-fertig", "--issue", "3", "--slice", "1/2")
+        self.assertEqual(self.usage()[-1]["stufe"], "tief")
+
+    def test_claude_start_does_not_duplicate_run(self):
+        self.start(3)
+        self.call("claude", "--issue", "3", "--slice", "1/2")
+        self.assertEqual([e["ereignis"] for e in self.usage() if e["hersteller"] == "claude"],
+                         ["lauf_start"])
+
+    def test_bookkeeping_failure_keeps_start_output(self):
+        expected = self.start(3)
+        (self.repo / ".git" / "fabrik" / "claude.json").unlink()
+        (self.repo / ".git" / "fabrik" / "claude.json").mkdir()
+        actual = self.start(3)
+        self.assertEqual(actual, expected)
+
+    def test_bookkeeping_failure_keeps_wait_output(self):
+        self.env["TEST_LABELS"] = '[{"name":"Dringend"}]'
+        self.set_partner("echo 'Usage limit reached' >&2; exit 1")
+        self.start()
+        (self.repo / ".git" / "fabrik" / "claude.json").mkdir()
+        output = self.finish(3)
+        self.assertIn("Modell für Claudes Bau: sonnet", output)
+
+    def test_claude_run_with_model_and_finish(self):
+        self.env["CLAUDE_CODE_SESSION_ID"] = "session-1"
+        with mock.patch.dict(os.environ, self.env):
+            sessions.record({"session_id": "session-1", "model": "model-one",
+                             "tool_input": {"command": "python3 .claude/fabrik/build.py claude --issue 3 --slice 1/2"}})
+        self.call("claude", "--issue", "3", "--slice", "1/2")
+        self.write("new-file", "x")
+        self.call("claude-fertig", "--issue", "3", "--slice", "1/2")
+        entries = [e for e in self.usage() if e["hersteller"] == "claude"]
+        self.assertEqual([(e["ereignis"], e["modell"]) for e in entries],
+                         [("lauf_start", "model-one"), ("lauf_ende", "model-one")])
+        buffered = [json.loads(line) for line in events.buffer_path(self.usage_log.parent, entries[0]["repo"]).read_text().splitlines()]
+        self.assertEqual([e["ereignis"] for e in buffered], ["lauf_start", "lauf_ende"])
+
     def test_success_prompt_state_and_commit_command(self):
         git(self.repo, "config", "commit.cleanup", "strip")
         git(self.repo, "config", "core.commentChar", "G")
@@ -303,7 +364,7 @@ class BuildTest(BuildCase):
         self.env["TEST_LABELS"] = '[{"name":"Dringend"}]'
         self.set_partner("true", quota_json(90))
         self.assertIn("sonnet", self.start(3))
-        self.assertEqual(self.usage()[-1]["entscheidung"], "claude")
+        self.assertEqual([entry for entry in self.usage() if entry["ereignis"] == "bremse"][-1]["entscheidung"], "claude")
 
     def test_escalation_is_used_once_and_stays_in_issue(self):
         self.set_partner("test {modell} = tiefes-modell && test {aufwand} = mittel || exit 19")

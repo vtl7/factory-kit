@@ -24,7 +24,73 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import codex_guard  # noqa: E402
 import daten  # noqa: E402
 import fabrik_lib as lib  # noqa: E402
+import sessions  # noqa: E402
 import usage  # noqa: E402
+
+
+def claude_state_path(root):
+    return Path(lib.git(["rev-parse", "--absolute-git-dir"], cwd=root).strip()) / "fabrik" / "claude.json"
+
+
+def open_claude_run(root, issue, slice_spec, stage, model=None, builder=False):
+    """Öffnet oder aktualisiert den Claude-Bauzustand.
+
+    Ohne stage steht die Stufe noch nicht fest: Erst wer baut, weiß, ob es ein Tiefbau wird.
+    """
+    path = claude_state_path(root)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    session = os.environ.get("CLAUDE_CODE_SESSION_ID")
+    try:
+        state = json.loads(path.read_text(encoding="utf-8"))
+    except (FileNotFoundError, ValueError):
+        state = None  # ein kaputter Zustand darf spätere Läufe nicht verhindern
+    new_run = False
+    if isinstance(state, dict) and all(state.get(key) == value for key, value in
+                                       (("issue", issue), ("slice", slice_spec), ("session", session))):
+        state["stage"] = stage or state.get("stage")
+    else:
+        state = {"issue": issue, "slice": slice_spec, "stage": stage, "beginn": time.time(),
+                 "head": lib.git(["rev-parse", "HEAD"], cwd=root).strip(),
+                 "session": session, "modell": None, "angemeldet": False}
+        new_run = True
+    if builder:
+        # Wer zuletzt 'claude' aufruft, baut. Beim ersten Mal sind Partnerteile schon committet.
+        if not state.get("angemeldet"):
+            state["head"] = lib.git(["rev-parse", "HEAD"], cwd=root).strip()
+        state.update(modell=model, angemeldet=True)
+    staged = path.with_suffix(".tmp")
+    staged.write_text(json.dumps(state), encoding="utf-8")
+    staged.replace(path)
+    if new_run:
+        usage.log_claude(root, "lauf_start", "bauen", stage, issue=issue, model=model,
+                         slice_spec=slice_spec)
+
+
+def safe_open_claude_run(root, issue, slice_spec, stage, model=None, builder=False):
+    try:
+        open_claude_run(root, issue, slice_spec, stage, model, builder)
+    except Exception as exc:
+        print(f"Warnung: Claude-Bauzustand konnte nicht geschrieben werden: {exc}", file=sys.stderr)
+
+
+def finish_claude_run(root, issue, slice_spec, cancelled=False):
+    try:
+        path = claude_state_path(root)
+        state = json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
+        if not isinstance(state, dict) or state.get("issue") != issue or state.get("slice") != slice_spec:
+            print("Kein passender Claude-Bau offen.")
+            return 0
+        decision = ("abgebrochen" if cancelled else "Exitcode 8" if
+                    lib.git(["rev-parse", "HEAD"], cwd=root).strip() == state["head"] and not changes(root)
+                    else "Exitcode 0")
+        usage.log_claude(root, "lauf_ende", "bauen", state["stage"], issue=issue,
+                         model=state.get("modell"), decision=decision,
+                         duration=round(max(0, time.time() - state["beginn"]), 1), slice_spec=slice_spec)
+        path.unlink()
+        daten.send_quietly(root)
+    except Exception as exc:
+        print(f"Warnung: Claude-Bau konnte nicht abgeschlossen werden: {exc}", file=sys.stderr)
+    return 0
 
 
 def budget(root):
@@ -154,6 +220,7 @@ def start(root, state_path, args):
 def start_locked(root, state_path, args, partner, quota):
     if not partner:
         print("Kein Partner: Claude baut selbst.")
+        safe_open_claude_run(root, args.issue, args.slice, None)
         return claude_build()
     if not partner.get("bauen"):
         raise lib.FabrikError(f"Für Partner {partner['name']} fehlt der Befehl 'bauen'.")
@@ -165,6 +232,7 @@ def start_locked(root, state_path, args, partner, quota):
             print("Eskalation für diesen Auftrag bereits verbraucht. Bau in Stufe standard.")
     blocked = usage.partner_blocked(root, partner, "bauen", quota, stage, issue=args.issue)
     if blocked == 3:
+        safe_open_claude_run(root, args.issue, args.slice, None)
         return claude_build()
     if blocked:
         return blocked
@@ -304,7 +372,10 @@ def result(root, state, log, exit_path, quota):
             stage = state.get("stufe", "standard")
             blocked = usage.partner_blocked(root, {"name": state["partner"]}, "bauen", quota,
                                             stage, state["issue"], hit_limit=True, model=state.get("modell"))
-            return claude_build() if blocked == 3 else blocked
+            if blocked == 3:
+                safe_open_claude_run(root, state["issue"], state["slice"], None)
+                return claude_build()
+            return blocked
         return 2
     status = changes(root)
     if not status:
@@ -359,6 +430,7 @@ def wait(root, state_path, state, seconds):
 
 
 def main(argv=None):
+    raw_argv = list(argv if argv is not None else sys.argv[1:])
     parser = argparse.ArgumentParser(description="Eine Scheibe vom Partner bauen lassen")
     sub = parser.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("start")
@@ -374,6 +446,11 @@ def main(argv=None):
     p.add_argument("--max-wait", type=int, default=540, metavar="SEKUNDEN")
     sub.add_parser("status")
     sub.add_parser("clear", help="Zustand eines beendeten Baus bewusst löschen")
+    for name in ("claude", "claude-fertig"):
+        p = sub.add_parser(name)
+        p.add_argument("--issue", type=int, required=True)
+        p.add_argument("--slice", type=lib.parse_slice, required=True)
+        p.add_argument("--eskalation" if name == "claude" else "--abgebrochen", action="store_true")
     args = parser.parse_args(argv)
     if args.cmd == "wait" and args.max_wait < 0:
         parser.error("--max-wait muss mindestens 0 sein.")
@@ -383,6 +460,13 @@ def main(argv=None):
             return budget(root)
         if args.cmd == "eskalation":
             return claude_escalation(root, args.issue, args.slice)
+        if args.cmd == "claude":
+            safe_open_claude_run(root, args.issue, args.slice, "tief" if args.eskalation else "standard",
+                                 sessions.lookup(["build.py", *raw_argv]), builder=True)
+            print("Claude-Bau erfasst.")
+            return 0
+        if args.cmd == "claude-fertig":
+            return finish_claude_run(root, args.issue, args.slice, args.abgebrochen)
         directory = Path(lib.git(["rev-parse", "--absolute-git-dir"], cwd=root).strip()) / "fabrik"
         directory.mkdir(exist_ok=True)
         state_path = directory / "build.json"
