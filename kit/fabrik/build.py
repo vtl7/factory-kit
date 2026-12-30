@@ -33,7 +33,10 @@ def claude_state_path(root):
 
 
 def open_claude_run(root, issue, slice_spec, stage, model=None, builder=False):
-    """Öffnet oder aktualisiert den Claude-Bauzustand."""
+    """Öffnet oder aktualisiert den Claude-Bauzustand.
+
+    Ohne stage steht die Stufe noch nicht fest: Erst wer baut, weiß, ob es ein Tiefbau wird.
+    """
     path = claude_state_path(root)
     path.parent.mkdir(parents=True, exist_ok=True)
     session = os.environ.get("CLAUDE_CODE_SESSION_ID")
@@ -44,7 +47,7 @@ def open_claude_run(root, issue, slice_spec, stage, model=None, builder=False):
     new_run = False
     if isinstance(state, dict) and all(state.get(key) == value for key, value in
                                        (("issue", issue), ("slice", slice_spec), ("session", session))):
-        state["stage"] = stage
+        state["stage"] = stage or state.get("stage")
     else:
         state = {"issue": issue, "slice": slice_spec, "stage": stage, "beginn": time.time(),
                  "head": lib.git(["rev-parse", "HEAD"], cwd=root).strip(),
@@ -217,7 +220,7 @@ def start(root, state_path, args):
 def start_locked(root, state_path, args, partner, quota):
     if not partner:
         print("Kein Partner: Claude baut selbst.")
-        safe_open_claude_run(root, args.issue, args.slice, "standard")
+        safe_open_claude_run(root, args.issue, args.slice, None)
         return claude_build()
     if not partner.get("bauen"):
         raise lib.FabrikError(f"Für Partner {partner['name']} fehlt der Befehl 'bauen'.")
@@ -229,7 +232,7 @@ def start_locked(root, state_path, args, partner, quota):
             print("Eskalation für diesen Auftrag bereits verbraucht. Bau in Stufe standard.")
     blocked = usage.partner_blocked(root, partner, "bauen", quota, stage, issue=args.issue)
     if blocked == 3:
-        safe_open_claude_run(root, args.issue, args.slice, "standard")
+        safe_open_claude_run(root, args.issue, args.slice, None)
         return claude_build()
     if blocked:
         return blocked
@@ -370,7 +373,7 @@ def result(root, state, log, exit_path, quota):
             blocked = usage.partner_blocked(root, {"name": state["partner"]}, "bauen", quota,
                                             stage, state["issue"], hit_limit=True, model=state.get("modell"))
             if blocked == 3:
-                safe_open_claude_run(root, state["issue"], state["slice"], "standard")
+                safe_open_claude_run(root, state["issue"], state["slice"], None)
                 return claude_build()
             return blocked
         return 2

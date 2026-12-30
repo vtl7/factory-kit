@@ -213,3 +213,10 @@ class SetupTest(InitCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class EvaluationInitTest(InitCase):
+    def test_evaluation_stays_in_kit(self):
+        code, out = self.fabrik('init', '--yes')
+        self.assertEqual(code, 0, out)
+        self.assertFalse((self.repo / '.claude/fabrik/auswertung.py').exists())
+        self.assertFalse((self.repo / '.claude/skills/auswertung/SKILL.md').exists())

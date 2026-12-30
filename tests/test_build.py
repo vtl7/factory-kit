@@ -84,6 +84,14 @@ class BuildTest(BuildCase):
         self.call("claude", "--issue", "3", "--slice", "1/2")
         self.assertEqual(self.usage()[-1]["ereignis"], "lauf_start")
 
+    def test_announced_claude_build_has_no_stage_yet(self):
+        self.start(3)
+        announced = [e for e in self.usage() if e["hersteller"] == "claude"][-1]
+        self.assertIsNone(announced["stufe"])
+        self.call("claude", "--issue", "3", "--slice", "1/2", "--eskalation")
+        self.call("claude-fertig", "--issue", "3", "--slice", "1/2")
+        self.assertEqual(self.usage()[-1]["stufe"], "tief")
+
     def test_claude_start_does_not_duplicate_run(self):
         self.start(3)
         self.call("claude", "--issue", "3", "--slice", "1/2")

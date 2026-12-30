@@ -384,5 +384,15 @@ class GeneralTest(unittest.TestCase):
                     self.assertNotIn(word.lower(), text, f"{path}: {word}")
 
 
+class EvaluationSkillTest(unittest.TestCase):
+    def test_evaluation_skill(self):
+        text = (ROOT / '.claude/skills/auswertung/SKILL.md').read_text(encoding='utf-8')
+        self.assertTrue(text.startswith('---\nname: auswertung\ndescription: '))
+        self.assertLessEqual(len(re.findall(r'^\s*(?:\d+\.|-) ', text.split('---', 2)[2], re.M)), 42)
+        for wording in ('höchstens drei Vorschläge', 'früheren Vorschlägen', 'Ja gesagt',
+                        'Freigabe', 'wortpruefung', '--keine-vorschlaege'):
+            self.assertIn(wording, text)
+
+
 if __name__ == "__main__":
     unittest.main()
