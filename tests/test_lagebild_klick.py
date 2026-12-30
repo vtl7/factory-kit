@@ -33,11 +33,11 @@ def record(sid=BUILD_ID, **extra):
     return {'agent': 'claude-code', 'sitzung': sid, 'projekt': REPO, 'auftrag': 4, 'zeit': NOW - 10, **extra}
 
 
-def snapshot(issues, sessions=(), records=(), lead=None, kept=(), pulls=(), at=NOW):
+def snapshot(issues, sessions=(), records=(), lead=None, kept=(), pulls=(), at=NOW, live=None):
     return {'projects': [REPO], 'sessions': {'at': at, 'data': list(sessions), 'error': None},
             'github': {REPO: {'at': NOW, 'data': {'issues': issues, 'pulls': list(pulls)}, 'error': None}},
             'records': list(records), 'kept': set(kept),
-            'leads': {REPO: {'sitzung': lead}} if lead else {}}
+            'leads': {REPO: {'sitzung': lead}} if lead else {}, 'live': live or {}}
 
 
 def rows(snap):
@@ -124,6 +124,32 @@ class TargetTest(unittest.TestCase):
     def test_running_terminal_session_is_never_opened(self):
         snap = snapshot([issue(['In Arbeit'])], [session(open=False)])
         self.assertEqual(self.target(snap, 'laeuft')['kind'], 'nur_name')
+
+
+class NeverOpenARunningTerminalSessionTest(unittest.TestCase):
+    """Auch nicht auf den Umwegen: Die Sitzung läuft, steht aber nicht beim Auftrag oder Projekt."""
+
+    LIVE = {BUILD_ID: {'name': 'Bau', 'open': False}, LEAD_ID: {'name': 'Leit', 'open': False}}
+
+    def test_session_moved_to_another_order(self):
+        snap = snapshot([issue(['In Arbeit'])], records=[record()], kept=[BUILD_ID], live=self.LIVE)
+        row = rows(snap)['nachsehen'][0]
+        self.assertEqual((row['target']['kind'], row['target']['name']), ('nur_name', 'Bau'))
+        self.assertEqual(row['reason'], 'Sitzung ist gerade bei etwas anderem')
+
+    def test_leitstand_outside_the_located_sessions(self):
+        snap = snapshot([issue(['Wartet auf dich'])], lead=LEAD_ID, kept=[LEAD_ID], live=self.LIVE)
+        self.assertEqual(rows(snap)['gebraucht'][0]['target']['kind'], 'nur_name')
+
+    def test_stale_sessions_resume_nothing(self):
+        work = snapshot([issue(['In Arbeit'])], records=[record()], kept=[BUILD_ID], at=1)
+        self.assertEqual(rows(work)['laeuft'][0]['target']['kind'], 'github')
+        need = snapshot([issue(['Wartet auf dich'])], lead=LEAD_ID, kept=[LEAD_ID], at=1)
+        self.assertEqual(rows(need)['gebraucht'][0]['target']['kind'], 'unklar')
+        desktop = Desktop()
+        message = links.follow(REPO, rows(need)['gebraucht'][0]['target'], None, desktop)
+        self.assertEqual((desktop.opened, len(desktop.copied)), ([], 1))
+        self.assertIn('Leitstand', message)
 
 
 class AdapterTest(unittest.TestCase):
@@ -279,8 +305,17 @@ class ClickTest(unittest.TestCase):
         self.assertEqual(self.post(json.dumps({'id': '0' * 16}))[0], 404)
         self.assertEqual(self.desktop.opened, [])
 
-    def test_closed_orders_are_cleaned_after_a_successful_query(self):
-        self.assertEqual(self.cleaned, [(REPO, {4}, NOW - 60)])
+    def test_an_order_must_be_missing_twice_before_it_is_cleaned(self):
+        self.assertEqual(self.cleaned, [])  # eine Antwort allein reicht nicht: Seiten können verrutschen
+        for found in ({'issues': [], 'pulls': []}, {'issues': [], 'pulls': []}):
+            self.state.github_collect = lambda repo, found=found: found
+            self.state.refresh()
+            for worker in list(self.state.threads.values()):
+                worker.join(2)
+        self.assertEqual(self.cleaned, [(REPO, {4}, NOW - 60), (REPO, set(), NOW - 60)])
+
+    def test_a_short_body_does_not_hang_for_ever(self):
+        self.assertEqual(server.Handler.timeout, 10)
 
     def test_broken_records_do_not_break_sessions(self):
         def broken():

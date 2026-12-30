@@ -5,12 +5,13 @@ import io
 import json
 import os
 import shutil
+import sys
 import time
 import unittest
 from pathlib import Path
 from unittest import mock
 
-from helpers import KIT_SCRIPTS, RepoCase, git, lib
+from helpers import ROOT, RepoCase, git, lib
 import sessions
 
 
@@ -85,9 +86,18 @@ class NoteTest(NoteCase):
                 sessions.note(self.repo, issue=3)
         self.assertEqual(out.getvalue() + err.getvalue(), "")
 
+    def test_same_name_as_the_dashboard_for_every_remote(self):
+        sys.path.insert(0, str(ROOT / "kit"))
+        from lagebild import projects
+        for url in ("git@" + "github-work:o/beispiel-shop.git", "git@" + "github.com:o/beispiel-shop.git",
+                    "ssh://git@example.com:22/o/r.git"):
+            git(self.repo, "remote", "set-url", "origin", url)
+            sessions.note(self.repo, issue=3)
+            self.assertEqual(self.record()["projekt"], projects.repo_of_folder(self.repo), url)
+
     def test_project_names(self):
         for url, name in (("git@" + "github.com:o/beispiel-shop.git", "o/beispiel-shop"),
-                          ("https://example.com/o/r.git", "example.com/o/r")):
+                          ("https://example.com/o/r.git", "o/r")):
             git(self.repo, "remote", "set-url", "origin", url)
             sessions.note(self.repo, issue=3)
             self.assertEqual(self.record()["projekt"], name)

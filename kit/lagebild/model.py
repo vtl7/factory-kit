@@ -55,19 +55,27 @@ def _worker(entry):
     return '%s · %s' % (AGENTS.get(agent, agent), entry.get('modell') or 'Modell unbekannt')
 
 
-def _builder(local, records, kept):
+def _elsewhere(sid, live, kept):
+    """Ziel einer Sitzung, die nicht in der Liste des Auftrags steht: läuft sie noch, sonst beendet, sonst None."""
+    if sid in live:
+        return _session_target({**live[sid], 'session': sid}, 'session')
+    return {'kind': 'session', 'session': sid, 'name': ''} if sid in kept else None
+
+
+def _builder(local, records, kept, live):
     """Die Bau-Sitzung eines Auftrags: (Zuordnung, Ziel oder None, wenn sie nicht auf diesem Rechner ist)."""
     newest = sorted(records, key=lambda x: x['zeit'], reverse=True)
-    live = {s.get('session'): s for s in local}
-    record = next((r for r in newest if r['sitzung'] in live), None)
-    session = live[record['sitzung']] if record else (local[0] if local else None)
+    here = {s.get('session'): s for s in local}
+    record = next((r for r in newest if r['sitzung'] in here), None)
+    session = here[record['sitzung']] if record else (local[0] if local else None)
     if session:
         if record is None:  # nur über den Branch bekannt
             record = next((r for r in newest if r['sitzung'] == session.get('session')), None)
         return record, _session_target(session, 'session')
-    record = next((r for r in newest if r['sitzung'] in kept), None)
-    if record:
-        return record, {'kind': 'session', 'session': record['sitzung'], 'name': ''}
+    for record in newest:
+        target = _elsewhere(record['sitzung'], live, kept)
+        if target:
+            return record, target
     return (newest[0] if newest else None), None
 
 
@@ -76,21 +84,25 @@ def _session_target(session, kind):
             'name': session.get('name') or ''}
 
 
-def _lead_target(repo, snapshot, everyone, sentence, number, pr):
+def _lead_target(repo, snapshot, everyone, fresh, sentence, number, pr):
     """Leitstand des Projekts, sonst eine neue Sitzung, jeweils mit dem Satz."""
     lead = snapshot.get('leads', {}).get(repo.lower())
     session = next((s for s in everyone if lead and s.get('session') == lead['sitzung']), None)
+    other = (_elsewhere(lead['sitzung'], snapshot.get('live', {}), snapshot.get('kept', ()))
+             if lead and fresh and not session else None)
     if session:
         target = _session_target(session, 'leitstand')
-    elif lead and lead['sitzung'] in snapshot.get('kept', ()):
-        target = {'kind': 'leitstand', 'session': lead['sitzung'], 'name': ''}
+    elif lead and not fresh:  # ob er im Terminal läuft, ist gerade unbekannt
+        target = {'kind': 'unklar'}
+    elif other:
+        target = {**other, 'kind': 'leitstand' if other['kind'] == 'session' else other['kind']}
     else:
         target = {'kind': 'neu'}
     return {**target, 'sentence': sentence, 'number': number, 'pr': pr}
 
 
 def _goes(target):
-    return {'session': 'Sitzung', 'leitstand': 'Leitstand', 'neu': 'neue Sitzung',
+    return {'session': 'Sitzung', 'leitstand': 'Leitstand', 'unklar': 'Leitstand', 'neu': 'neue Sitzung',
             'github': 'GitHub'}.get((target or {}).get('kind'), 'Name der Sitzung' if target else '')
 
 
@@ -101,13 +113,14 @@ def _duration(seconds):
     return '%d Minuten' % (seconds // 60)
 
 
-def _look(issue, local, record, moved, settings, now):
+def _look(issue, local, record, live, moved, settings, now):
     """Warum ein laufender Auftrag vielleicht hängt, sonst None. Nur bei frisch gelesenen Sitzungen."""
     quiet = moved is not None and now - moved >= settings.nachsehen_s
     states = {s['state'] for s in local}
     if not local:
         if record:
-            return 'Sitzung ist nicht mehr offen'
+            return ('Sitzung ist gerade bei etwas anderem' if record['sitzung'] in live
+                    else 'Sitzung ist nicht mehr offen')
         return 'seit %s ohne Bewegung, nicht auf diesem Rechner' % _duration(now - moved) if quiet else None
     if states == {'ruht'}:
         return 'Sitzung ruht'
@@ -134,7 +147,7 @@ def build(snapshot, settings, now):
         notes.append('Sitzungen nicht lesbar, Stand ' + _clock(sat, now) + '.' if sat is not None
                      else 'Sitzungen noch nicht gelesen.')
     session_data = sessions.get('data', []) if fresh_sessions else []
-    kept = snapshot.get('kept', ())
+    kept, live = snapshot.get('kept', ()), snapshot.get('live', {})
     grouped, ordered = {}, {}
     for entry in snapshot.get('records', ()):
         ordered.setdefault((entry['projekt'].lower(), entry['auftrag']), []).append(entry)
@@ -189,7 +202,8 @@ def build(snapshot, settings, now):
             moved = max([issue['updated']] + [p['updated'] for p in related] +
                         [r['zeit'] for r in records]) if issue else None
             step, step_name, details = _step(pr)
-            record, build_target = _builder(local, records, kept)
+            # Ohne frische Liste ist unbekannt, ob eine Sitzung im Terminal läuft: keine wird fortgesetzt.
+            record, build_target = _builder(local, records, kept if fresh_sessions else (), live)
             part = _slice(record.get('scheibe')) if record else None
             if part and not (pr and pr['verdicts']):
                 details.insert(0, 'Teil %d von %d' % part)
@@ -198,7 +212,8 @@ def build(snapshot, settings, now):
             if local and all(s['state'] == 'ruht' for s in local):
                 details.append('Sitzung ruht')
             if not local and fresh_sessions:
-                details.append('Sitzung ist nicht mehr offen' if record else 'nicht auf diesem Rechner')
+                details.append(('Sitzung ist gerade bei etwas anderem' if record['sitzung'] in live
+                                else 'Sitzung ist nicht mehr offen') if record else 'nicht auf diesem Rechner')
             row = {'project': name, 'title': issue['title'] if issue else
                    ('Sitzung ohne lesbaren Auftrag' if expired and number else 'Sitzung ohne Auftrag'),
                    'number': number if issue or (expired and number) else None,
@@ -224,7 +239,7 @@ def build(snapshot, settings, now):
             elif issue and state != 'arbeitet' and 'Wartet auf dich' in labels:
                 kind = (('Abnahme', 'Fertig gebaut, es fehlt dein Blick darauf.', 'Ansehen und abnehmen', 4)
                         if pr and pr['merged'] else ('Wartet auf dich', 'Hier braucht es deine Entscheidung.',
-                                                     'Bei GitHub nachsehen', 4))
+                                                     'Im Leitstand entscheiden', 4))
             if kind:
                 row.update(kind=kind[0], reason=kind[1], action=kind[2])
                 if waiting:
@@ -232,7 +247,7 @@ def build(snapshot, settings, now):
                 else:
                     word = {'Vorfall': 'vorfall', 'Festgefahren': 'festgefahren',
                             'Abnahme': 'abnahme'}.get(kind[0], 'wartet')
-                    row['target'] = _lead_target(repo, snapshot, session_data, word, linked, pull)
+                    row['target'] = _lead_target(repo, snapshot, session_data, fresh_sessions, word, linked, pull)
                 row['goes'] = _goes(row['target'])
                 priority = 1 if row['urgent'] and kind[3] >= 2 else kind[3]
                 needed.append((priority, moved if moved is not None else float('inf'), row))
@@ -240,13 +255,12 @@ def build(snapshot, settings, now):
                             (active and not {'Stapel', 'Idee', 'Konzept'} & labels)):
                 row['target'] = build_target or github_target
                 row['goes'] = _goes(row['target'])
-                reason = (_look(issue, local, record, moved, settings, now)
+                reason = (_look(issue, local, record, live, moved, settings, now)
                           if 'In Arbeit' in labels and fresh_sessions else None)
                 if reason:
                     row['reason'] = reason
-                    row['details'] = [d for d in details
-                                      if d not in ('Sitzung ruht', 'Sitzung ist nicht mehr offen',
-                                                   'nicht auf diesem Rechner')]
+                    row['details'] = [d for d in details if d != 'nicht auf diesem Rechner'
+                                      and not d.startswith('Sitzung ')]
                     looking.append(row)
                 else:
                     running.append(row)

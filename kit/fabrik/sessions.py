@@ -30,6 +30,7 @@ import sys
 import tempfile
 import time
 from pathlib import Path
+from urllib.parse import urlparse
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import events  # noqa: E402
@@ -163,14 +164,37 @@ def lookup(argv_call, subagent_only=False):
         return None
 
 
-def _project(root):
-    code, out, _ = lib.run(["git", "remote", "get-url", "origin"], cwd=root, timeout=GIT_TIMEOUT_S)
-    match = re.fullmatch(r"(?:[a-z+]+://)?(?:[^@/]+@)?([^/:]+)(?::\d+/|[:/])(.+?)(?:\.git)?/?", out.strip())
-    if code or not match:
+def repo_of_url(url, host_args=()):
+    if not isinstance(url, str):
         return None
-    host, path = match[1].lower(), match[2].strip("/")
-    name = path if host in ("github.com", "www.github.com", "ssh.github.com") else f"{host}/{path}"
-    return name if PROJECT.fullmatch(name) else None
+    if re.match(r"^[^/@:]+@[^/:]+:", url):
+        host, path = url.split("@", 1)[1].split(":", 1)
+    else:
+        parsed = urlparse(url)
+        if parsed.scheme not in ("http", "https", "ssh", "git") or not parsed.hostname:
+            return None
+        host, path = parsed.hostname, parsed.path.lstrip("/")
+    parts = path.removesuffix(".git").strip("/").split("/")
+    if len(parts) != 2 or not all(re.fullmatch(r"[\w.-]+", part) for part in parts):
+        return None
+    selected = host_args[host_args.index("--hostname") + 1] if "--hostname" in host_args else host
+    prefix = "" if host.lower() in ("github.com", "www.github.com", "ssh.github.com") else selected.lower() + "/"
+    return prefix + "/".join(parts)
+
+
+def repo_of_folder(folder):
+    """'konto/name', auf einem eigenen GitHub-Server 'host/konto/name'. Für Kit-Skripte und Lagebild."""
+    code, out, _ = lib.run(["git", "remote", "get-url", "origin"], cwd=str(folder), timeout=GIT_TIMEOUT_S)
+    if code != 0:
+        return None
+    host_args = lib.own_host(folder)
+    repo = repo_of_url(out.strip(), host_args)
+    return "/".join(repo.split("/")[-2:]) if repo and not host_args else repo
+
+
+def _project(root):
+    name = repo_of_folder(root)
+    return name if name and PROJECT.fullmatch(name) else None
 
 
 def _current():

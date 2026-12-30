@@ -101,6 +101,9 @@ def follow(repo, target, folder, desktop):
     if kind == 'nur_name':
         note = 'Die Sitzung „%s“ läuft im Terminal oder im Hintergrund. Bitte dort weitermachen.' % name
         return note + (' ' + _copied(desktop, text) if text else '')
+    if kind == 'unklar':
+        note = 'Die Sitzungen sind gerade nicht lesbar. Bitte den Leitstand selbst öffnen.'
+        return note + (' ' + _copied(desktop, text) if text else '')
     if kind in ('session', 'leitstand'):
         url = session_url(target.get('session'))
         if not url:

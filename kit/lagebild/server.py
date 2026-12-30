@@ -44,7 +44,8 @@ class State:
         self.cleanup = cleanup or records.cleanup
         self.desktop = desktop or links.Desktop()
         self.secret = secrets.token_bytes(32)
-        self.records, self.leads, self.kept = [], {}, set()
+        self.records, self.leads, self.kept, self.live = [], {}, set(), {}
+        self.was_open = {}  # je Projekt die offenen Aufträge der letzten Antwort
         self.lock = threading.RLock()
         self.sessions = {'at': None, 'data': [], 'error': None}
         self.github = {}
@@ -59,7 +60,10 @@ class State:
         self.started = self.monotonic()
 
     def _sessions(self):
-        return claude.locate(claude.sessions(self.config.zeitlimit_s), self.projects_load(), self.records)
+        found = claude.sessions(self.config.zeitlimit_s)
+        with self.lock:  # alle laufenden, auch die außerhalb der Projekte: keine davon zweimal öffnen
+            self.live = {x['session']: {'name': x['name'], 'open': x['open']} for x in found if x['session']}
+        return claude.locate(found, self.projects_load(), self.records)
 
     def _read_records(self):
         """Zuordnungen und Leitstände. Ein Fehler hier darf die Abfrage der Sitzungen nie stören."""
@@ -120,6 +124,16 @@ class State:
             with self.lock:
                 self.sessions['error'] = str(exc)[:240] or 'Sitzungen nicht lesbar.'
 
+    def _tidy(self, repo, data, asked):
+        """Geschlossen ist, was in zwei Antworten nacheinander fehlt: Beim Blättern kann eine etwas übersehen."""
+        try:
+            now_open = {x['number'] for x in data['issues']}
+            before, self.was_open[repo] = self.was_open.get(repo), now_open
+            if before is not None:  # Spielraum: Ein eben angelegter Auftrag fehlt vielleicht noch.
+                self.cleanup(repo, now_open | before, asked - 60)
+        except Exception:
+            pass
+
     def _get_github(self):
         try:
             entries = self.projects_load()
@@ -132,11 +146,7 @@ class State:
                 try:
                     asked = self.clock()
                     data = self.github_collect(repo)
-                    try:  # Spielraum: Ein eben angelegter Auftrag fehlt der Antwort vielleicht noch.
-                        self.cleanup(repo, {x['number'] for x in data.get('issues', ())}, asked - 60) \
-                            if 'issues' in data else None
-                    except Exception:
-                        pass
+                    self._tidy(repo, data, asked)
                     with self.lock:
                         if repo in self.github:
                             self.github[repo] = {'at': self.clock(), 'data': data, 'error': None}
@@ -154,7 +164,7 @@ class State:
                     'sessions': {'at': self.sessions['at'], 'data': list(self.sessions['data']),
                                  'error': self.sessions['error']},
                     'github': {key: dict(value) for key, value in self.github.items()},
-                    'records': list(self.records), 'leads': dict(self.leads), 'kept': set(self.kept)}
+                    'records': list(self.records), 'leads': dict(self.leads), 'kept': set(self.kept), 'live': dict(self.live)}
 
     def _build(self):
         """Anzeige für die Seite und getrennt davon die Ziele je Kennung. Ziele verlassen den Server nie."""
@@ -183,6 +193,8 @@ class State:
 
 
 class Handler(BaseHTTPRequestHandler):
+    timeout = 10  # ein zu kurzer Rumpf darf keinen Thread für immer halten
+
     def log_message(self, format, *args):
         pass
 
