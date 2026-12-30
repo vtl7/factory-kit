@@ -44,6 +44,78 @@ def _step(pr):
     return step, names[step], details
 
 
+STATE_RANK = {'wartet_freigabe': 0, 'wartet_antwort': 1, 'arbeitet': 2, 'ruht': 3, 'unbekannt': 4}
+AGENTS = {'claude': 'Claude', 'codex': 'Codex'}
+
+
+def _worker(entry):
+    agent = entry.get('ausfuehrend') if entry else None
+    if not agent:
+        return None
+    return '%s · %s' % (AGENTS.get(agent, agent), entry.get('modell') or 'Modell unbekannt')
+
+
+def _builder(local, records, kept):
+    """Die Bau-Sitzung eines Auftrags: (Zuordnung, Ziel oder None, wenn sie nicht auf diesem Rechner ist)."""
+    newest = sorted(records, key=lambda x: x['zeit'], reverse=True)
+    live = {s.get('session'): s for s in local}
+    record = next((r for r in newest if r['sitzung'] in live), None)
+    session = live[record['sitzung']] if record else (local[0] if local else None)
+    if session:
+        if record is None:  # nur über den Branch bekannt
+            record = next((r for r in newest if r['sitzung'] == session.get('session')), None)
+        return record, _session_target(session, 'session')
+    record = next((r for r in newest if r['sitzung'] in kept), None)
+    if record:
+        return record, {'kind': 'session', 'session': record['sitzung'], 'name': ''}
+    return (newest[0] if newest else None), None
+
+
+def _session_target(session, kind):
+    return {'kind': kind if session.get('open', True) else 'nur_name', 'session': session.get('session'),
+            'name': session.get('name') or ''}
+
+
+def _lead_target(repo, snapshot, everyone, sentence, number, pr):
+    """Leitstand des Projekts, sonst eine neue Sitzung, jeweils mit dem Satz."""
+    lead = snapshot.get('leads', {}).get(repo.lower())
+    session = next((s for s in everyone if lead and s.get('session') == lead['sitzung']), None)
+    if session:
+        target = _session_target(session, 'leitstand')
+    elif lead and lead['sitzung'] in snapshot.get('kept', ()):
+        target = {'kind': 'leitstand', 'session': lead['sitzung'], 'name': ''}
+    else:
+        target = {'kind': 'neu'}
+    return {**target, 'sentence': sentence, 'number': number, 'pr': pr}
+
+
+def _goes(target):
+    return {'session': 'Sitzung', 'leitstand': 'Leitstand', 'neu': 'neue Sitzung',
+            'github': 'GitHub'}.get((target or {}).get('kind'), 'Name der Sitzung' if target else '')
+
+
+def _duration(seconds):
+    hours = int(seconds // 3600)
+    if hours >= 1:
+        return '%d %s' % (hours, 'Stunde' if hours == 1 else 'Stunden')
+    return '%d Minuten' % (seconds // 60)
+
+
+def _look(issue, local, record, moved, settings, now):
+    """Warum ein laufender Auftrag vielleicht hängt, sonst None. Nur bei frisch gelesenen Sitzungen."""
+    quiet = moved is not None and now - moved >= settings.nachsehen_s
+    states = {s['state'] for s in local}
+    if not local:
+        if record:
+            return 'Sitzung ist nicht mehr offen'
+        return 'seit %s ohne Bewegung, nicht auf diesem Rechner' % _duration(now - moved) if quiet else None
+    if states == {'ruht'}:
+        return 'Sitzung ruht'
+    if 'arbeitet' in states and quiet:
+        return 'seit %s ohne Bewegung' % _duration(now - moved)
+    return None
+
+
 def build(snapshot, settings, now):
     projects = snapshot['projects']
     broken = bool(snapshot.get('projects_error'))
@@ -62,14 +134,16 @@ def build(snapshot, settings, now):
         notes.append('Sitzungen nicht lesbar, Stand ' + _clock(sat, now) + '.' if sat is not None
                      else 'Sitzungen noch nicht gelesen.')
     session_data = sessions.get('data', []) if fresh_sessions else []
-    rank_state = {'wartet_freigabe': 0, 'wartet_antwort': 1, 'arbeitet': 2, 'ruht': 3, 'unbekannt': 4}
-    grouped = {}
+    kept = snapshot.get('kept', ())
+    grouped, ordered = {}, {}
+    for entry in snapshot.get('records', ()):
+        ordered.setdefault((entry['projekt'].lower(), entry['auftrag']), []).append(entry)
     for session in session_data:
         if session.get('repo') in projects:
             grouped.setdefault((session['repo'], session.get('issue')), []).append(session)
     for group in grouped.values():
-        group.sort(key=lambda x: rank_state.get(x.get('state'), 4))
-    needed, running = [], []
+        group.sort(key=lambda x: STATE_RANK.get(x.get('state'), 4))
+    needed, looking, running = [], [], []
     stale = broken or not fresh_sessions
     loading = sat is None and not sessions.get('error')
     for repo in projects:
@@ -111,14 +185,20 @@ def build(snapshot, settings, now):
             active = next((p for p in sorted(related, key=lambda x: x['number'], reverse=True) if p['open']), None)
             pr = active or next((p for p in sorted(related, key=lambda x: x['updated'], reverse=True)
                                  if p['merged']), None)
-            moved = max([issue['updated']] + [p['updated'] for p in related]) if issue else None
+            records = ordered.get((repo.lower(), number), []) if number else []
+            moved = max([issue['updated']] + [p['updated'] for p in related] +
+                        [r['zeit'] for r in records]) if issue else None
             step, step_name, details = _step(pr)
+            record, build_target = _builder(local, records, kept)
+            part = _slice(record.get('scheibe')) if record else None
+            if part and not (pr and pr['verdicts']):
+                details.insert(0, 'Teil %d von %d' % part)
             if 'T2' in labels or 'T3' in labels or (pr and {'T2', 'T3'} & set(pr['labels'])):
                 details.append('braucht später deine Freigabe')
             if local and all(s['state'] == 'ruht' for s in local):
                 details.append('Sitzung ruht')
             if not local and fresh_sessions:
-                details.append('keine Sitzung auf diesem Rechner')
+                details.append('Sitzung ist nicht mehr offen' if record else 'nicht auf diesem Rechner')
             row = {'project': name, 'title': issue['title'] if issue else
                    ('Sitzung ohne lesbaren Auftrag' if expired and number else 'Sitzung ohne Auftrag'),
                    'number': number if issue or (expired and number) else None,
@@ -126,7 +206,11 @@ def build(snapshot, settings, now):
                    'pr': {'number': pr['number'], 'url': pr['url']} if pr else None,
                    'sessions': [s['name'] for s in local], 'moved': moved,
                    'kind': None, 'urgent': 'Dringend' in labels, 'reason': '', 'action': '',
-                   'step': step, 'step_name': step_name, 'details': details}
+                   'step': step, 'step_name': step_name, 'details': details,
+                   'worker': _worker(record), 'repo': repo}
+            linked = issue['number'] if issue else None
+            pull = pr['number'] if pr else None
+            github_target = {'kind': 'github', 'number': linked, 'pr': pull} if linked else None
             kind = None
             if issue and 'Vorfall' in labels:
                 kind = ('Vorfall', 'Etwas hat sich unerwartet verhalten.', 'Entscheiden', 0)
@@ -143,13 +227,32 @@ def build(snapshot, settings, now):
                                                      'Bei GitHub nachsehen', 4))
             if kind:
                 row.update(kind=kind[0], reason=kind[1], action=kind[2])
+                if waiting:
+                    row['target'] = _session_target(local[0], 'session')
+                else:
+                    word = {'Vorfall': 'vorfall', 'Festgefahren': 'festgefahren',
+                            'Abnahme': 'abnahme'}.get(kind[0], 'wartet')
+                    row['target'] = _lead_target(repo, snapshot, session_data, word, linked, pull)
+                row['goes'] = _goes(row['target'])
                 priority = 1 if row['urgent'] and kind[3] >= 2 else kind[3]
                 needed.append((priority, moved if moved is not None else float('inf'), row))
             elif issue and ('In Arbeit' in labels or state == 'arbeitet' or
                             (active and not {'Stapel', 'Idee', 'Konzept'} & labels)):
-                running.append(row)
+                row['target'] = build_target or github_target
+                row['goes'] = _goes(row['target'])
+                reason = (_look(issue, local, record, moved, settings, now)
+                          if 'In Arbeit' in labels and fresh_sessions else None)
+                if reason:
+                    row['reason'] = reason
+                    row['details'] = [d for d in details
+                                      if d not in ('Sitzung ruht', 'Sitzung ist nicht mehr offen',
+                                                   'nicht auf diesem Rechner')]
+                    looking.append(row)
+                else:
+                    running.append(row)
     needed.sort(key=lambda x: (x[0], x[1]))
-    running.sort(key=lambda x: x['moved'] if x['moved'] is not None else float('inf'))
+    for rows in (looking, running):
+        rows.sort(key=lambda x: x['moved'] if x['moved'] is not None else float('inf'))
     count = len(needed)
     needing = '%d %s dich' % (count, 'Sache braucht' if count == 1 else 'Sachen brauchen')
     if stale:
@@ -161,6 +264,8 @@ def build(snapshot, settings, now):
     groups = []
     if needed:
         groups.append({'key': 'gebraucht', 'title': 'Gebraucht', 'rows': [r for _, _, r in needed]})
+    if looking:
+        groups.append({'key': 'nachsehen', 'title': 'Nachsehen', 'rows': looking})
     if running:
         groups.append({'key': 'laeuft', 'title': 'Läuft', 'rows': running})
     return {'stand': now, 'headline': headline, 'count': count, 'notes': notes,

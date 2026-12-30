@@ -5,6 +5,7 @@ const notes = document.getElementById('notes');
 const groups = document.getElementById('groups');
 const gone = document.getElementById('gone');
 const refresh = document.getElementById('refresh');
+const said = document.getElementById('said');
 let previous = '', lastStand = null, failures = 0, pending = false, timer = null, nextAt = 0, interval = 5000;
 function element(tag, text, className) {
   const node = document.createElement(tag);
@@ -44,8 +45,19 @@ function rowView(row, needed) {
   outer.append(element('div', row.project, 'project'));
   const middle = element('div', undefined, 'middle');
   const title = element('div');
-  title.append(link(row.title, row.url, 'title'));
+  if (row.id) {
+    const button = element('button', row.title, 'title open');
+    button.type = 'button';
+    title.append(button);
+    outer.classList.add('clickable');
+    outer.addEventListener('click', event => {
+      if (!event.target.closest('a') && !window.getSelection().toString()) follow(row.id);
+    });
+  } else {
+    title.append(link(row.title, row.url, 'title'));
+  }
   if (row.number !== null) title.append(element('span', `#${row.number}`, 'number'));
+  if (row.id) title.append(element('span', `→ ${row.goes}`, 'goes'));
   middle.append(title);
   const summary = element('div', undefined, 'summary');
   if (needed) {
@@ -57,6 +69,8 @@ function rowView(row, needed) {
     const progress = element('div', undefined, 'progress');
     for (let i = 0; i < 4; i++) progress.append(element('span', undefined, i <= row.step ? 'filled' : ''));
     summary.append(progress, element('span', row.step_name, 'step'));
+    if (row.reason) summary.append(element('span', row.reason, 'action'));
+    if (row.worker) summary.append(element('span', row.worker, 'details'));
     if (row.details.length) summary.append(element('span', row.details.join(' · '), 'details'));
   }
   middle.append(summary);
@@ -75,6 +89,23 @@ function rowView(row, needed) {
   }
   outer.append(activity);
   return outer;
+}
+async function follow(id) {
+  said.hidden = false;
+  said.textContent = 'Wird geöffnet …';
+  try {
+    const response = await fetch('/api/oeffnen', {method:'POST', cache:'no-store',
+      headers:{'Content-Type':'application/json'}, body:JSON.stringify({id})});
+    if (response.status === 404) {
+      said.textContent = 'Die Zeile ist nicht mehr aktuell. Bitte noch einmal klicken.';
+      load();
+      return;
+    }
+    if (!response.ok) throw new Error('HTTP');
+    said.textContent = (await response.json()).message;
+  } catch (_) {
+    said.textContent = 'Der Klick kam nicht an. Die Sitzung steht in der Zeile.';
+  }
 }
 function updateTimes() {
   document.querySelectorAll('[data-moved]').forEach(node => {

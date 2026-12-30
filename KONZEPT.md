@@ -8,7 +8,7 @@ Die guten Ideen einer vorher eigenständig betriebenen Software-Fabrik bleiben, 
 
 ## Bausteine
 
-- **Leitstand:** ein Chat pro Produkt. Nur dort schreibt der Product Owner. Er klärt Aufträge, legt Issues an und startet Bau-Sitzungen nacheinander.
+- **Leitstand:** ein Chat pro Produkt. Aufträge gibt der Product Owner im Leitstand, Rückfragen beantwortet er in der Sitzung, die sie stellt. Der Leitstand klärt Aufträge, legt Issues an und startet Bau-Sitzungen nacheinander.
 - **Planung:** GitHub-Issues. Labels sind die Spalten: `Idee`, `Konzept`, `Stapel`, `In Arbeit`, `Wartet auf dich`. Dazu `nachts`, `Dringend`, `T0` bis `T3`, `Vorfall`, `Festgefahren`, `Prüfung: Claude allein`. Erledigt heißt geschlossen, und zwar erst nach der Abnahme.
 - **Bau-Sitzungen:** je Teilauftrag eine Sitzung mit eigenem Worktree. Sie öffnet den PR, merged ihn und schließt das Issue nach der Abnahme.
 - **Ablauf-Skills:** `auftrag`, `bauen`, `pruefen`, `abnahme`, je höchstens etwa 40 Anweisungen.

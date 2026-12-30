@@ -172,7 +172,7 @@ class LagebildTest(unittest.TestCase):
         row = model.build(snap, settings.load(), 30)['groups'][0]['rows'][0]
         self.assertEqual(row['step'], 1)
         self.assertIn('2. Runde', row['details'])
-        self.assertIn('keine Sitzung auf diesem Rechner', row['details'])
+        self.assertIn('nicht auf diesem Rechner', row['details'])
         pull['verdicts'] = [{'sha': 'abc', 'urteil': 'APPROVE', 'slice': '1/2'}]
         row = model.build(snap, settings.load(), 30)['groups'][0]['rows'][0]
         self.assertEqual((row['step'], row['details'][0]), (0, 'Teil 2 von 2'))
@@ -240,7 +240,7 @@ class LagebildTest(unittest.TestCase):
                 'github': {repo: {'at': 10, 'data': {'issues': issues, 'pulls': [pull]}, 'error': None}}}
         result = model.build(snap, settings.load(), 400)
         self.assertEqual(result['headline'], 'Mindestens 1 Sache braucht dich')
-        self.assertEqual(result['groups'][1]['rows'][0]['details'], ['keine Sitzung auf diesem Rechner'])
+        self.assertEqual(result['groups'][1]['rows'][0]['details'], ['nicht auf diesem Rechner'])
 
 
 class ImportFromDataRepoTest(DataCase):

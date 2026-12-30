@@ -8,13 +8,15 @@ if __package__ in (None, ''):
 
 import argparse
 import json
+import secrets
 import signal
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from lagebild import claude, github, model, projects, settings
+from lagebild import claude, github, links, model, projects, settings
 import fabrik_lib as lib
+import sessions as records
 
 CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
        "img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
@@ -28,7 +30,8 @@ def version():
 
 class State:
     def __init__(self, config, clock=None, monotonic=None, projects_load=None,
-                 sessions_collect=None, github_collect=None):
+                 sessions_collect=None, github_collect=None, records_load=None, exists=None,
+                 cleanup=None, desktop=None):
         self.config = config
         self.clock = clock or time.time
         self.monotonic = monotonic or time.monotonic
@@ -36,6 +39,12 @@ class State:
         self.sessions_collect = sessions_collect or self._sessions
         self.source = github.Source(config.zeitlimit_s)
         self.github_collect = github_collect or self.source.fetch
+        self.records_load = records_load or records.records
+        self.exists = exists or claude.exists
+        self.cleanup = cleanup or records.cleanup
+        self.desktop = desktop or links.Desktop()
+        self.secret = secrets.token_bytes(32)
+        self.records, self.leads, self.kept = [], {}, set()
         self.lock = threading.RLock()
         self.sessions = {'at': None, 'data': [], 'error': None}
         self.github = {}
@@ -50,7 +59,18 @@ class State:
         self.started = self.monotonic()
 
     def _sessions(self):
-        return claude.locate(claude.sessions(self.config.zeitlimit_s), self.projects_load())
+        return claude.locate(claude.sessions(self.config.zeitlimit_s), self.projects_load(), self.records)
+
+    def _read_records(self):
+        """Zuordnungen und Leitstände. Ein Fehler hier darf die Abfrage der Sitzungen nie stören."""
+        try:
+            found, leads = self.records_load()
+            ids = {x['sitzung'] for x in found} | {x['sitzung'] for x in leads.values()}
+            kept = {x for x in ids if self.exists(x)}
+        except Exception:
+            return
+        with self.lock:
+            self.records, self.leads, self.kept = found, leads, kept
 
     def touch(self, wait=0):
         """A page asked. wait: seconds to give fresh data when the page was closed before."""
@@ -92,6 +112,7 @@ class State:
 
     def _get_sessions(self):
         try:
+            self._read_records()
             data = self.sessions_collect()
             with self.lock:
                 self.sessions = {'at': self.clock(), 'data': data, 'error': None}
@@ -109,7 +130,13 @@ class State:
                                for repo in names}
             for repo in names:
                 try:
+                    asked = self.clock()
                     data = self.github_collect(repo)
+                    try:  # Spielraum: Ein eben angelegter Auftrag fehlt der Antwort vielleicht noch.
+                        self.cleanup(repo, {x['number'] for x in data.get('issues', ())}, asked - 60) \
+                            if 'issues' in data else None
+                    except Exception:
+                        pass
                     with self.lock:
                         if repo in self.github:
                             self.github[repo] = {'at': self.clock(), 'data': data, 'error': None}
@@ -126,12 +153,33 @@ class State:
             return {'projects': list(self.project_names), 'projects_error': self.project_error,
                     'sessions': {'at': self.sessions['at'], 'data': list(self.sessions['data']),
                                  'error': self.sessions['error']},
-                    'github': {key: dict(value) for key, value in self.github.items()}}
+                    'github': {key: dict(value) for key, value in self.github.items()},
+                    'records': list(self.records), 'leads': dict(self.leads), 'kept': set(self.kept)}
 
-    def view(self):
+    def _build(self):
+        """Anzeige für die Seite und getrennt davon die Ziele je Kennung. Ziele verlassen den Server nie."""
         result = model.build(self.snapshot(), self.config, self.clock())
         result['abfrage_s'] = self.config.abfrage_s
-        return result
+        targets = {}
+        for group in result['groups']:
+            for row in group['rows']:
+                repo, target = row.pop('repo', None), row.pop('target', None)
+                if repo and target:
+                    row['id'] = links.identifier(self.secret, repo, target)
+                    targets[row['id']] = (repo, target)
+        return result, targets
+
+    def view(self):
+        return self._build()[0]
+
+    def follow(self, key):
+        """Meldung zum Klick, oder None, wenn die Zeile nicht mehr aktuell ist."""
+        found = self._build()[1].get(key)
+        if not found:
+            return None
+        repo, target = found
+        folder = next((x.get('ordner') for x in self.projects_load() if x['repo'] == repo), None)
+        return links.follow(repo, target, folder, self.desktop)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -184,9 +232,36 @@ class Handler(BaseHTTPRequestHandler):
         else:
             self._send(404)
 
+    def _clicked(self):
+        """Die Kennung aus genau {"id": "…"}, sonst None."""
+        try:
+            length = int(self.headers.get('Content-Length', ''))
+            if not 0 < length <= 200:
+                return None
+            data = json.loads(self.rfile.read(length).decode('utf-8'))
+        except (ValueError, OSError):
+            return None
+        if not isinstance(data, dict) or set(data) != {'id'} or not isinstance(data['id'], str):
+            return None
+        return data['id']
+
     def do_POST(self):
         if not self._allowed():
             self._send(403)
+        elif self.path == '/api/oeffnen':
+            key = self._clicked()
+            if key is None:
+                self._send(400)
+                return
+            self.server.state.touch()
+            try:
+                message = self.server.state.follow(key)
+            except Exception:
+                message = 'Öffnen ist fehlgeschlagen. Der Name der Sitzung steht in der Zeile.'
+            if message is None:
+                self._send(404)
+            else:
+                self._json({'message': message})
         elif self.path == '/api/aktualisieren':
             self.server.state.touch()
             self.server.state.refresh()
