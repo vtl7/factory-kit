@@ -91,7 +91,7 @@ Die Liste steht in [`kit/fabrik/known_limits.md`](kit/fabrik/known_limits.md). `
 
 Im Kern: die vier Skills, Gate, Risiko, Stufen-Hook, Prüf-Skript mit Partner und Rundenzähler, CI-Workflow mit Gate und Merge-Prüfung, `fabrik init` und `fabrik setup`.
 
-Die erste Woche gilt seit dem 29. November 2026 als bestanden, der Funktionsstopp ist aufgehoben. Als Erstes kommen drei Teile, beschrieben in [`docs/datensammlung.md`](docs/datensammlung.md): die projektübergreifende Datensammlung (gebaut), das Lagebild für den Product Owner und danach die Auswertung, mit der die KI Verbesserungen an der Fabrik vorschlägt. Lagebild und Auswertung ersetzen Statusseite und Rückblick. Danach in offener Reihenfolge: Router nach Kontingent, mehrere Partner, `fabrik update`, Wartungs-Sweep, Wartbarkeit mit Sperrklinke.
+Die erste Woche gilt seit dem 29. November 2026 als bestanden, der Funktionsstopp ist aufgehoben. Als Erstes kommen drei Teile, beschrieben in [`docs/datensammlung.md`](docs/datensammlung.md): die projektübergreifende Datensammlung, das Lagebild für den Product Owner und die Auswertung, mit der die KI Verbesserungen an der Fabrik vorschlägt (alle gebaut). Lagebild und Auswertung ersetzen Statusseite und Rückblick. Danach in offener Reihenfolge: Router nach Kontingent, mehrere Partner, `fabrik update`, Wartungs-Sweep, Wartbarkeit mit Sperrklinke.
 
 ## Abbruchkriterien
 

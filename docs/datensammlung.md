@@ -1,6 +1,6 @@
 # Datensammlung, Lagebild und Auswertung – Konzept
 
-Stand 30. Dezember 2026. Das Konzept ist abgeschlossen, gebaut sind davon die Scheiben 1 bis 6 und 8. Jede weitere [Scheibe](#scheiben) braucht vor dem Bau ein Auftragsblatt. Bei Widerspruch gilt [`KONZEPT.md`](../KONZEPT.md).
+Stand 30. Dezember 2026. Das Konzept ist abgeschlossen, gebaut sind alle [Scheiben](#scheiben) 1 bis 8. Bei Widerspruch gilt [`KONZEPT.md`](../KONZEPT.md).
 
 ## Ziel
 
@@ -189,7 +189,7 @@ Eine Liste nach Dringlichkeit, von oben nach unten. Jede Gruppe nennt ihre Anzah
 - **Überschrift:** ein Satz wie „4 Sachen brauchen dich“ oder „Gerade braucht dich nichts“, daneben der Stand mit Datum und Uhrzeit. Die Zahl steht auch im Fenstertitel, etwa „(4) Lagebild“.
 - **Hinweiszeile** nur bei Bedarf: eine Quelle ist nicht lesbar, oder das Kontingent hält etwas auf.
 - **Zeile:** links das Projekt, in der Mitte Titel und Erklärung, rechts „Letzte Aktivität vor …“. Der Name der Sitzung steht immer dabei, Links zu Issue und PR klein daneben.
-- **Gebraucht** nennt Art, Grund und was zu tun ist. Steht die Frage, der Vorschlag oder das zu prüfende Kriterium bei GitHub, erscheint es im Wortlaut. Dafür bekommen Abnahme-Kommentar und Vorfall-Issue eine feste Zeile. Fragen aus der Sitzung selbst werden nicht ausgelesen, dort steht nur, dass es eine gibt.
+- **Gebraucht** nennt Art, Grund und was zu tun ist. Steht die Frage, der Vorschlag oder das zu prüfende Kriterium bei GitHub, erscheint es im Wortlaut. Dafür bekommen Abnahme-Kommentar, Vorfall-Issue und Übergabe eine feste Zeile. Fragen aus der Sitzung selbst werden nicht ausgelesen, dort steht nur, dass es eine gibt.
 - **Läuft** zeigt den Schritt als Balken und Wort, den Teil, die Prüfrunde ab Runde 2, bei T2/T3 „braucht später deine Freigabe“ und welcher Agent mit welchem Modell gerade arbeitet. Gezeigt wird, wer die Arbeit macht, nicht wer sie beauftragt hat. Unbekanntes heißt „Modell unbekannt“. Tokens, Commits, einzelne Urteile und CI-Details bleiben draußen.
 - **Alltagssprache:** „Teil 2 von 3“ statt Scheibe, „automatische Tests“ statt CI, „wird geprüft“ statt prüft, „Änderung in den Hauptzweig übernehmen?“ statt Merge.
 
@@ -353,7 +353,7 @@ Der Zeitpunkt sagt dem Lagebild, ab wann es neu zählt. Die Vorschläge verhinde
 
 ## Scheiben
 
-Gebaut:
+Alle sind gebaut:
 
 1. **Ereignisformat und Puffer:** Prüfer für das Format, `usage.py` schreibt in den Puffer, das bestehende `usage.jsonl` wird übernommen.
 2. **Daten-Repo:** `einrichten`, `senden`, `status`, Eintrag durch `fabrik init`, Sperre bei öffentlichem Repo.
@@ -367,12 +367,16 @@ Gebaut:
    - **Beendete Sitzung:** Liegt ihr Verlauf noch auf dem Rechner, öffnet der Klick sie weiterhin.
 6. **Fehlende Daten:** Modell von Claude, Beginn des Baus und verlässliche Größe.
 
-Noch zu bauen:
+7. **Lagebild: vorausschauen.** „Als Nächstes“, „Liegt lange“, Halt am Kontingent, die Frage an den Product Owner im Wortlaut und „Auswertung lohnt sich“. Festlegungen, die der Bau getroffen hat:
+   - **Nichts läuft** heißt: kein Auftrag des Projekts steht unter „Gebraucht“, „Nachsehen“ oder „Läuft“. Eine Sitzung ohne Auftrag, die nur arbeitet, zählt nicht.
+   - **Vorschlag:** Aufträge mit PR oder eigener Sitzung werden nicht vorgeschlagen. Ältester ist der mit der kleinsten Nummer. Ohne frische Daten (Sitzungen über 1 Minute, GitHub über 5 Minuten oder nicht lesbar) gibt es keinen Vorschlag.
+   - **Liegt lange** zählt ab der letzten Aktivität und nicht, was läuft oder auf den Product Owner wartet. Die Zeile öffnet nichts, sie hat nur den Link zum Issue.
+   - **Kontingent:** Quelle ist das Nutzungsprotokoll dieses Rechners. Ein Halt erscheint nur, solange sein Ende in der Zukunft liegt, mit dem Stand der Aufzeichnung. Eine spätere Freigabe oder ein neuer Lauf des Partners hebt ihn auf. Cloud-Sitzungen sind darin nicht enthalten.
+   - **Feste Zeilen:** `Zu prüfen:` im Abnahme-Kommentar, `Vorschlag:` im Vorfall-Issue, `Frage an dich:` in der Übergabe, jeweils am Zeilenanfang. Bei Kommentaren zählt nur der jüngste eines Kontos mit Schreibrecht, damit keine erledigte Frage stehen bleibt. Gezeigt werden höchstens 240 Zeichen.
+   - **Auswertung lohnt sich:** Gezählt wird im Hintergrund höchstens stündlich, so lange kann die Zeile nach einer Auswertung noch stehen.
+8. **Auswertung:** `fabrik auswertung` mit Kennzahlen, Unsicherheit und auffälligen Aufträgen, der Skill dazu, die Einträge im Daten-Repo und die Prüfung gegen die Wortliste.
 
-7. **Lagebild: vorausschauen.** „Als Nächstes“, „Liegt lange“, Halt am Kontingent und die Frage an den Product Owner im Wortlaut, mit der festen Zeile in Abnahme-Kommentar und Vorfall-Issue.
-8. **Auswertung,** gebaut: `fabrik auswertung` mit Kennzahlen, Unsicherheit und auffälligen Aufträgen, der Skill dazu, die Einträge im Daten-Repo und die Prüfung gegen die Wortliste. Die Zeile „Auswertung lohnt sich“ im Lagebild kommt mit Scheibe 7, die Zählung dafür ist da.
-
-Die Scheiben 5 und 6 ändern Skripte in den Projekten und wirken dort erst nach dem nächsten `fabrik init`.
+Die Scheiben 5 bis 7 ändern Skripte oder Skills in den Projekten und wirken dort erst nach dem nächsten `fabrik init`.
 
 ### Vor dem Bau zu prüfen
 

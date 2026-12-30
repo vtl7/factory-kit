@@ -67,6 +67,11 @@ function rowView(row, needed) {
     if (row.urgent) summary.append(element('span', 'Dringend', 'badge'));
     summary.append(element('span', row.reason));
     summary.append(element('span', row.action, 'action'));
+  } else if (row.step === undefined) {
+    if (row.kind) summary.append(element('span', row.kind, 'badge'));
+    if (row.urgent) summary.append(element('span', 'Dringend', 'badge'));
+    if (row.reason) summary.append(element('span', row.reason));
+    if (row.action) summary.append(element('span', row.action, 'action'));
   } else {
     const progress = element('div', undefined, 'progress');
     for (let i = 0; i < 4; i++) progress.append(element('span', undefined, i <= row.step ? 'filled' : ''));

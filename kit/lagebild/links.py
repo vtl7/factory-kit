@@ -20,8 +20,12 @@ SENTENCES = {
     'festgefahren': 'Auftrag #%d ist festgefahren. Was soll ich entscheiden?',
     'abnahme': 'Auftrag #%d wartet auf meine Abnahme',
     'wartet': 'Auftrag #%d wartet auf mich. Was brauchst du von mir?',
+    'start': 'Starte Auftrag #%d',
+    'konzept': 'Lass uns das Konzept #%d klären',
+    'idee': 'Lass uns über die Idee #%d sprechen',
 }
 FAILED = 'Öffnen ist fehlgeschlagen. '
+EVALUATION_SENTENCE = 'Werte die Datensammlung der Fabrik aus'
 
 
 def identifier(secret, repo, target):
@@ -96,6 +100,12 @@ def follow(repo, target, folder, desktop):
     kind = target.get('kind')
     name = target.get('name') or 'ohne Namen'
     text = sentence(target.get('sentence'), target.get('number'))
+    if kind == 'auswertung':
+        note = _copied(desktop, EVALUATION_SENTENCE)
+        url = new_session_url(folder, EVALUATION_SENTENCE)
+        if url and desktop.open(url):
+            return 'Neue Sitzung geöffnet. ' + note
+        return FAILED + 'Bitte im Kit-Ordner eine neue Sitzung öffnen: „%s“. %s' % (EVALUATION_SENTENCE, note)
     if kind == 'github':
         return _github(target, repo, desktop)
     if kind == 'nur_name':

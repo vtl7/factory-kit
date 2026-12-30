@@ -129,16 +129,68 @@ def _look(issue, local, record, live, moved, settings, now):
     return None
 
 
+def _quota_notes(snapshot, settings, now):
+    notes = []
+    projects = {'/'.join(repo.lower().split('/')[-2:]): repo for repo in snapshot['projects']}
+    for halt in sorted(snapshot.get('usage', ()), key=lambda row: AGENTS.get(row['service'], row['service'])):
+        if halt['until'] <= now:
+            continue
+        jobs = []
+        for repo, number in halt['waiting']:
+            key = '/'.join(repo.lower().split('/')[-2:])
+            project = projects.get(key)
+            if project is None:
+                continue
+            source = snapshot['github'].get(project, {})
+            at, data = source.get('at'), source.get('data')
+            if (at is not None and now - at <= settings.github_verfall_s and data is not None and
+                    number not in {issue['number'] for issue in data['issues']}):
+                continue
+            jobs.append((project.split('/')[-1], number))
+        jobs.sort(key=lambda job: (job[0].lower(), job[1]))
+        named = []
+        for project, number in jobs:
+            if named and named[-1][0] == project:
+                named[-1][1].append(number)
+            else:
+                named.append((project, [number]))
+        waiting = '; '.join(project + ' ' + ', '.join('#%s' % number for number in numbers)
+                            for project, numbers in named)
+        note = '%s pausiert bis %s (Stand %s).' % (
+            AGENTS.get(halt['service'], halt['service']), _clock(halt['until'], now), _clock(halt['at'], now))
+        notes.append(note + (' Es warten: ' + waiting + '.' if waiting else ''))
+    return notes
+
+
+def _evaluation_rows(snapshot, settings, now):
+    """„Auswertung lohnt sich“, solange die Zählung nicht älter als zwei Abfragen ist."""
+    found = snapshot.get('evaluation')
+    if (not found or found['count'] < settings.auswertung_auftraege
+            or now - found['at'] > 2 * settings.auswertung_s):
+        return []
+    return [{'project': 'Fabrik-Kit', 'title': 'Auswertung lohnt sich', 'number': None, 'url': None,
+             'pr': None, 'sessions': [], 'moved': None, 'kind': 'Auswertung', 'urgent': False,
+             'reason': '%d Aufträge seit der letzten Auswertung abgeschlossen.' % found['count'],
+             'action': '', 'details': [], 'worker': None, 'repo': 'kit',
+             'target': {'kind': 'auswertung'}, 'goes': 'neue Sitzung'}]
+
+
+def _next_group(rows):
+    return [{'key': 'naechstes', 'title': 'Als Nächstes', 'rows': rows}] if rows else []
+
+
 def build(snapshot, settings, now):
     projects = snapshot['projects']
     broken = bool(snapshot.get('projects_error'))
     hint = 'Die Projektliste ~/.config/fabrik/projekte.json ist nicht lesbar.'
     if broken and not projects:
         return {'stand': now, 'headline': 'Nicht alles lesbar, sonst braucht dich nichts', 'count': 0,
-                'notes': [hint], 'loading': False, 'groups': []}
+                'notes': [hint] + _quota_notes(snapshot, settings, now), 'loading': False,
+                'groups': _next_group(_evaluation_rows(snapshot, settings, now))}
     if not projects:
         return {'stand': now, 'headline': 'Noch kein Projekt eingetragen', 'count': 0,
-                'notes': ["'fabrik init' im Projektordner trägt es ein."], 'loading': False, 'groups': []}
+                'notes': ["'fabrik init' im Projektordner trägt es ein."] + _quota_notes(snapshot, settings, now),
+                'loading': False, 'groups': _next_group(_evaluation_rows(snapshot, settings, now))}
     notes = [hint] if broken else []
     sessions = snapshot['sessions']
     sat = sessions.get('at')
@@ -158,10 +210,13 @@ def build(snapshot, settings, now):
             grouped.setdefault((session['repo'], session.get('issue')), []).append(session)
     for group in grouped.values():
         group.sort(key=lambda x: STATE_RANK.get(x.get('state'), 4))
-    needed, looking, running = [], [], []
+    needed, looking, running, next_up, lying = [], [], [], [], []
     stale = broken or not fresh_sessions
     loading = sat is None and not sessions.get('error')
     for repo in projects:
+        project_busy = False
+        possible = []
+        old = []
         source = snapshot['github'].get(repo, {})
         at, data, error = source.get('at'), source.get('data'), source.get('error')
         age = now - at if at is not None else float('inf')
@@ -243,7 +298,21 @@ def build(snapshot, settings, now):
                         if pr and pr['merged'] else ('Wartet auf dich', 'Hier braucht es deine Entscheidung.',
                                                      'Im Leitstand entscheiden', 4))
             if kind:
+                project_busy = True
                 row.update(kind=kind[0], reason=kind[1], action=kind[2])
+                wording = issue.get('wording', {}) if issue else {}
+                if kind[0] == 'Vorfall':
+                    value, label = wording.get('vorschlag'), 'Vorschlag'
+                elif kind[0] == 'Abnahme':
+                    value, label = (wording.get('pruefen'), 'Zu prüfen') if wording.get('pruefen') else (
+                        wording.get('frage'), 'Frage')
+                elif kind[0] in ('Festgefahren', 'Wartet auf dich'):
+                    value, label = (wording.get('frage'), 'Frage') if wording.get('frage') else (
+                        wording.get('pruefen'), 'Zu prüfen')
+                else:
+                    value, label = None, ''
+                if value:
+                    row['reason'] = '%s: „%s“' % (label, value)
                 if waiting:
                     row['target'] = _session_target(local[0], 'session')
                 else:
@@ -255,6 +324,7 @@ def build(snapshot, settings, now):
                 needed.append((priority, moved if moved is not None else float('inf'), row))
             elif issue and ('In Arbeit' in labels or state == 'arbeitet' or
                             (active and not {'Stapel', 'Idee', 'Konzept'} & labels)):
+                project_busy = True
                 row['target'] = build_target or github_target
                 row['goes'] = _goes(row['target'])
                 reason = (_look(issue, local, record, live, moved, settings, now)
@@ -266,8 +336,46 @@ def build(snapshot, settings, now):
                     looking.append(row)
                 else:
                     running.append(row)
+            elif issue and not local and not {'Vorfall', 'Wartet auf dich', 'Festgefahren',
+                                               'In Arbeit'} & labels:
+                category = next((label for label in ('Stapel', 'Konzept', 'Idee') if label in labels), None)
+                if category:
+                    if not any(p['open'] or p['merged'] for p in related):
+                        possible.append((category, issue, moved))
+                    days = getattr(settings, {'Stapel': 'stapel_liegt_tage',
+                                              'Konzept': 'konzept_liegt_tage',
+                                              'Idee': 'idee_liegt_tage'}[category])
+                    if moved is not None and now - moved > days * 86400:
+                        old.append((issue, moved))
+        if not project_busy and not broken and fresh_sessions and not error and age <= settings.github_alt_s:
+            rank = {'Stapel': 0, 'Konzept': 1, 'Idee': 2}
+            possible.sort(key=lambda x: (rank[x[0]], 0 if x[0] == 'Stapel' and
+                                         'Dringend' in x[1]['labels'] else 1, x[1]['number']))
+            if possible:
+                category, issue, moved = possible[0]
+                word = {'Stapel': 'start', 'Konzept': 'konzept', 'Idee': 'idee'}[category]
+                target = _lead_target(repo, snapshot, session_data, fresh_sessions, word, issue['number'], None)
+                next_up.append({'project': name, 'title': issue['title'], 'number': issue['number'],
+                                'url': issue['url'], 'pr': None, 'sessions': [], 'moved': moved,
+                                'urgent': 'Dringend' in issue['labels'],
+                                'kind': {'Stapel': 'Auftrag', 'Konzept': 'Konzept', 'Idee': 'Idee'}[category],
+                                'reason': {'Stapel': 'Nächster im Stapel.',
+                                           'Konzept': 'Ältestes Konzept, noch nicht geklärt.',
+                                           'Idee': 'Älteste Idee.'}[category],
+                                'action': '', 'details': [], 'worker': None,
+                                'repo': repo, 'target': target, 'goes': _goes(target)})
+        if old:
+            issue, moved = min(old, key=lambda x: x[1])
+            count_old = len(old)
+            days = int((now - moved) // 86400)
+            reason = ('1 Eintrag liegt lange, seit %d Tagen.' % days if count_old == 1 else
+                      '%d Einträge liegen lange, der älteste seit %d Tagen.' % (count_old, days))
+            lying.append({'project': name, 'title': issue['title'], 'number': issue['number'],
+                          'url': issue['url'], 'pr': None, 'sessions': [], 'moved': moved,
+                          'kind': None, 'urgent': False, 'reason': reason, 'action': '',
+                          'details': [], 'worker': None})
     needed.sort(key=lambda x: (x[0], x[1]))
-    for rows in (looking, running):
+    for rows in (looking, running, next_up, lying):
         rows.sort(key=lambda x: x['moved'] if x['moved'] is not None else float('inf'))
     count = len(needed)
     needing = '%d %s dich' % (count, 'Sache braucht' if count == 1 else 'Sachen brauchen')
@@ -284,5 +392,9 @@ def build(snapshot, settings, now):
         groups.append({'key': 'nachsehen', 'title': 'Nachsehen', 'rows': looking})
     if running:
         groups.append({'key': 'laeuft', 'title': 'Läuft', 'rows': running})
+    groups.extend(_next_group(next_up + _evaluation_rows(snapshot, settings, now)))
+    if lying:
+        groups.append({'key': 'liegt', 'title': 'Liegt lange', 'rows': lying})
+    notes.extend(_quota_notes(snapshot, settings, now))
     return {'stand': now, 'headline': headline, 'count': count, 'notes': notes,
             'loading': loading, 'groups': groups}

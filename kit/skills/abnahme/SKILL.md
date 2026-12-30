@@ -20,7 +20,7 @@ Von Anfang an gilt: In Issues, Kommentare und Meldungen kommen nur Exitcodes und
 1. Hauptzweig holen: `git checkout <main_branch> && git pull`.
 2. Steht `ship` in `.fabrik/fabrik.yml`, führe genau diesen Befehl aus. Keinen anderen Weg in die Produktion.
 3. Der Stufen-Hook entscheidet: T0 und T1 laufen durch, T2 und T3 fragen.
-4. Lehnt er ab oder bleibt die Frage nachts offen: nicht umgehen. Übergabe schreiben, Label `Wartet auf dich`, anhalten.
+4. Lehnt er ab oder bleibt die Frage nachts offen: nicht umgehen. Übergabe schreiben, Label `Wartet auf dich`, anhalten. Die Übergabe führt eine eigene Zeile `Frage an dich: <eine Frage in Alltagssprache>`.
 5. Bricht Ship ab: nicht wiederholen, auf dem Hauptzweig nichts reparieren. Weiter mit Schritt 6.
 6. Steht `verify` in der Konfiguration, führe es danach aus, auch nach einem abgebrochenen Ship. Die Ausgabe bleibt lokal.
 7. Schlägt Verify fehl, wiederhole es genau einmal unverändert.
@@ -33,7 +33,7 @@ Dieser Abschnitt gilt auch, wenn ein Vorfall erst später auffällt.
 9. Ist ein fehlgeschlagenes Verify beim zweiten Mal grün, ist dieser Fehlschlag Rauschen: kein Vorfall, nur ein Hinweis im Abnahme-Kommentar mit beiden Exitcodes. Das gilt auch, wenn kein Ship konfiguriert ist. Jeder andere Vorfall bleibt einer, auch wenn Verify grün ist.
 10. Warten auf den Product Owner ist Status, kein Vorfall.
 11. Bei einem Vorfall erst diagnostizieren, dann melden: letzter grüner Stand, betroffener Commit, wahrscheinliche Ursache.
-12. Lege danach ein Issue mit Label `Vorfall` an: was passiert ist, was erwartet war, Diagnose, genau ein vorgeschlagener nächster Schritt und welcher Check es früher hätte finden können. Höchstens 30 Zeilen.
+12. Lege danach ein Issue mit Label `Vorfall` an: was passiert ist, was erwartet war, Diagnose, genau ein vorgeschlagener nächster Schritt und welcher Check es früher hätte finden können. Der Schritt steht in einer eigenen Zeile `Vorschlag: <ein Schritt>`. Höchstens 30 Zeilen.
 13. Führe den Vorschlag nicht selbst auf dem Hauptzweig aus. Er geht als neuer Auftrag durch den Leitstand.
 14. Bei abgebrochenem Ship, endgültig rotem Verify oder falschen Daten bleibt das Auftrags-Issue offen. Schreibe die Übergabe mit Verweis auf das Vorfall-Issue, melde beides dem Leitstand und halte hier an.
 15. Bei jedem anderen Vorfall melde das Vorfall-Issue dem Leitstand und mach weiter.
@@ -49,7 +49,7 @@ Dieser Abschnitt gilt auch, wenn ein Vorfall erst später auffällt.
 ## Abschluss
 
 21. Schreibe den Abnahme-Kommentar ins Issue:
-    je Kriterium „erfüllt“, „nicht belegt“ oder „wartet auf Product Owner“, mit Beleg.
+    je Kriterium „erfüllt“, „nicht belegt“ oder „wartet auf Product Owner“, mit Beleg. Für jedes wartende Kriterium steht eine eigene Zeile `Zu prüfen: <Kriterium im Wortlaut>`. Die Zeile beginnt am Zeilenanfang, das Lagebild zeigt sie im Wortlaut.
 22. Sind alle Kriterien erfüllt oder nur Belege offen: Issue schließen mit `gh api -X PATCH 'repos/{owner}/{repo}/issues/N' -f state=closed -f state_reason=completed`.
 23. Wartet ein Kriterium auf den Product Owner: Issue offen lassen, Label `Wartet auf dich`.
 24. Entferne `In Arbeit`, wenn das Issue geschlossen ist.

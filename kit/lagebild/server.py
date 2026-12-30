@@ -14,9 +14,12 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from lagebild import claude, github, links, model, projects, settings
+from lagebild import claude, github, links, model, projects, quota, settings
 import fabrik_lib as lib
 import sessions as records
+import usage
+import daten
+import auswertung
 
 CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
        "img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
@@ -31,7 +34,7 @@ def version():
 class State:
     def __init__(self, config, clock=None, monotonic=None, projects_load=None,
                  sessions_collect=None, github_collect=None, records_load=None, exists=None,
-                 cleanup=None, desktop=None):
+                 cleanup=None, desktop=None, usage_load=None, evaluation_count=None):
         self.config = config
         self.clock = clock or time.time
         self.monotonic = monotonic or time.monotonic
@@ -40,22 +43,25 @@ class State:
         self.source = github.Source(config.zeitlimit_s)
         self.github_collect = github_collect or self.source.fetch
         self.records_load = records_load or records.records
+        self.usage_load = usage_load or quota.read
+        self.evaluation_count = evaluation_count or self._evaluation_count
         self.exists = exists or claude.exists
         self.cleanup = cleanup or records.cleanup
         self.desktop = desktop or links.Desktop()
         self.secret = secrets.token_bytes(32)
-        self.records, self.leads, self.kept, self.live = [], {}, set(), {}
+        self.records, self.leads, self.kept, self.live, self.usage = [], {}, set(), {}, []
         self.was_open = {}  # je Projekt die offenen Aufträge der letzten Antwort
         self.lock = threading.RLock()
         self.sessions = {'at': None, 'data': [], 'error': None}
         self.github = {}
+        self.evaluation = None
         self.project_names, self.project_error = [], None
         try:
             self.project_names = [entry['repo'] for entry in self.projects_load()]
         except Exception as exc:
             self.project_error = str(exc)[:240]
-        self.attempts = {'sessions': None, 'github': None}
-        self.threads = {'sessions': None, 'github': None}
+        self.attempts = {'sessions': None, 'github': None, 'auswertung': None}
+        self.threads = {'sessions': None, 'github': None, 'auswertung': None}
         self.last_page = None
         self.started = self.monotonic()
 
@@ -86,7 +92,7 @@ class State:
         self.tick()
         if reopened and wait:
             until = time.monotonic() + wait
-            for thread in list(self.threads.values()):
+            for thread in (self.threads['sessions'], self.threads['github']):
                 if thread:
                     thread.join(max(0, until - time.monotonic()))
 
@@ -97,7 +103,7 @@ class State:
 
     def refresh(self):
         with self.lock:
-            self.attempts = {'sessions': None, 'github': None}
+            self.attempts['sessions'] = self.attempts['github'] = None
         self.tick()
 
     def tick(self):
@@ -106,7 +112,8 @@ class State:
                 return
             now = self.clock()
             for kind, interval, target in (('sessions', self.config.sitzungen_s, self._get_sessions),
-                                           ('github', self.config.github_s, self._get_github)):
+                                           ('github', self.config.github_s, self._get_github),
+                                           ('auswertung', self.config.auswertung_s, self._get_evaluation)):
                 previous = self.attempts[kind]
                 thread = self.threads[kind]
                 if (thread is None or not thread.is_alive()) and (previous is None or now - previous >= interval):
@@ -118,12 +125,35 @@ class State:
     def _get_sessions(self):
         try:
             self._read_records()
+            try:
+                found = self.usage_load(usage.log_path())
+                current_usage = quota.halts(found, self.clock())
+            except Exception:
+                current_usage = []
+            with self.lock:
+                self.usage = current_usage
             data = self.sessions_collect()
             with self.lock:
                 self.sessions = {'at': self.clock(), 'data': data, 'error': None}
         except Exception as exc:
             with self.lock:
                 self.sessions['error'] = str(exc)[:240] or 'Sitzungen nicht lesbar.'
+
+    @staticmethod
+    def _evaluation_count():
+        configured = bool(daten.load_settings())
+        return configured, auswertung.closed_jobs_since_last_evaluation() if configured else None
+
+    def _get_evaluation(self):
+        try:
+            configured, count = self.evaluation_count()
+            with self.lock:
+                if not configured:
+                    self.evaluation = None
+                elif count is not None:
+                    self.evaluation = {'at': self.clock(), 'count': count}
+        except Exception:
+            pass
 
     def _tidy(self, repo, data, asked):
         """Geschlossen ist, was in zwei Antworten nacheinander fehlt: Beim Blättern kann eine etwas übersehen."""
@@ -165,7 +195,9 @@ class State:
                     'sessions': {'at': self.sessions['at'], 'data': list(self.sessions['data']),
                                  'error': self.sessions['error']},
                     'github': {key: dict(value) for key, value in self.github.items()},
-                    'records': list(self.records), 'leads': dict(self.leads), 'kept': set(self.kept), 'live': dict(self.live)}
+                    'records': list(self.records), 'leads': dict(self.leads), 'kept': set(self.kept),
+                    'live': dict(self.live), 'usage': list(self.usage),
+                    'evaluation': dict(self.evaluation) if self.evaluation else None}
 
     def _build(self):
         """Anzeige für die Seite und getrennt davon die Ziele je Kennung. Ziele verlassen den Server nie."""
@@ -189,7 +221,8 @@ class State:
         if not found:
             return None
         repo, target = found
-        folder = next((x.get('ordner') for x in self.projects_load() if x['repo'] == repo), None)
+        folder = (str(Path(__file__).resolve().parent.parent.parent) if target.get('kind') == 'auswertung'
+                  else next((x.get('ordner') for x in self.projects_load() if x['repo'] == repo), None))
         return links.follow(repo, target, folder, self.desktop)
 
 

@@ -1,9 +1,18 @@
 """GitHub-Daten für das Lagebild."""
 import json
 import re
+import subprocess
 import time
+import unicodedata
 from datetime import datetime
 import fabrik_lib as lib
+
+
+# Was beim Wortlaut schiefgehen darf, ohne dass das Projekt als nicht lesbar gilt.
+UNREADABLE = (lib.FabrikError, OSError, subprocess.SubprocessError, ValueError, TypeError, KeyError)
+# Kommentare der Skripte, erkannt wie in lib._markers am Anfang.
+MACHINE = re.compile(r'\s*<!--\s*(?:%s)\b' % '|'.join(
+    (lib.BUFFER_MARK, lib.VERDICT_MARK, lib.RESET_MARK, lib.DEEP_MARK)))
 
 
 def _list(value, name):
@@ -94,6 +103,55 @@ class Source:
             bodies.append(body)
         return bodies
 
+    @staticmethod
+    def _wording(body, prefix):
+        parts = []
+        for line in body.splitlines():
+            if line.startswith(prefix):
+                value = re.sub(r'\s+', ' ', line[len(prefix):])
+                value = ''.join(c for c in value if not unicodedata.category(c).startswith('C'))
+                value = value.strip().lstrip('*').strip().rstrip('*').strip()
+                if value:
+                    parts.append(value)
+        value = '; '.join(parts)
+        return value[:239] + '…' if len(value) > 240 else value
+
+    def _issue_wording(self, repo, root, item, labels):
+        wording = {}
+        if 'Vorfall' in labels:
+            body = item.get('body') or ''
+            try:
+                record = {'body': body, 'url': item.get('html_url'), 'author': item.get('user'),
+                          'authorAssociation': item.get('author_association')}
+                if isinstance(body, str) and self._can_write(repo, record):
+                    value = self._wording(body, 'Vorschlag:')
+                    if value:
+                        wording['vorschlag'] = value
+            except UNREADABLE:
+                pass
+        if not {'Wartet auf dich', 'Festgefahren'} & set(labels):
+            return wording
+        try:
+            comments = self._pages(repo, root + '/issues/' + str(item['number']) + '/comments?per_page=100')
+            for comment in reversed(comments):
+                body = comment.get('body') or ''
+                if not isinstance(body, str):
+                    continue
+                if MACHINE.match(body):
+                    continue
+                record = {'body': body, 'url': comment.get('html_url'), 'author': comment.get('user'),
+                          'authorAssociation': comment.get('author_association')}
+                if not self._can_write(repo, record):
+                    continue
+                for key, prefix in (('pruefen', 'Zu prüfen:'), ('frage', 'Frage an dich:')):
+                    value = self._wording(body, prefix)
+                    if value:
+                        wording[key] = value
+                break
+        except UNREADABLE:
+            pass
+        return wording
+
     def fetch(self, repo):
         parts = repo.split('/')
         if len(parts) not in (2, 3):
@@ -104,9 +162,11 @@ class Source:
             if 'pull_request' in item:
                 continue
             try:
+                labels = _labels(item)
                 issues.append({'number': int(item['number']), 'title': str(item['title']),
-                               'url': str(item['html_url']), 'labels': _labels(item),
-                               'updated': _stamp(item['updated_at'])})
+                               'url': str(item['html_url']), 'labels': labels,
+                               'updated': _stamp(item['updated_at']),
+                               'wording': self._issue_wording(repo, root, item, labels)})
             except (KeyError, TypeError, ValueError) as exc:
                 raise lib.FabrikError('Issue von GitHub ist ungültig.') from exc
         open_numbers = {x['number'] for x in issues}
