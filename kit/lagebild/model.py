@@ -46,10 +46,15 @@ def _step(pr):
 
 def build(snapshot, settings, now):
     projects = snapshot['projects']
+    broken = bool(snapshot.get('projects_error'))
+    hint = 'Die Projektliste ~/.config/fabrik/projekte.json ist nicht lesbar.'
+    if broken and not projects:
+        return {'stand': now, 'headline': 'Nicht alles lesbar, sonst braucht dich nichts', 'count': 0,
+                'notes': [hint], 'loading': False, 'groups': []}
     if not projects:
         return {'stand': now, 'headline': 'Noch kein Projekt eingetragen', 'count': 0,
                 'notes': ["'fabrik init' im Projektordner trägt es ein."], 'loading': False, 'groups': []}
-    notes = []
+    notes = [hint] if broken else []
     sessions = snapshot['sessions']
     sat = sessions.get('at')
     fresh_sessions = sat is not None and now - sat <= settings.sitzungen_alt_s
@@ -65,7 +70,7 @@ def build(snapshot, settings, now):
     for group in grouped.values():
         group.sort(key=lambda x: rank_state.get(x.get('state'), 4))
     needed, running = [], []
-    stale = not fresh_sessions
+    stale = broken or not fresh_sessions
     loading = sat is None and not sessions.get('error')
     for repo in projects:
         source = snapshot['github'].get(repo, {})

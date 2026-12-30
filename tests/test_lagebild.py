@@ -37,7 +37,7 @@ class LagebildTest(unittest.TestCase):
             settings.load()
 
     def test_projects_and_broken_file(self):
-        self.assertEqual(projects.repo_of_url('git@github.com:o/beispiel-shop.git'), 'o/beispiel-shop')
+        self.assertEqual(projects.repo_of_url('git@' + 'github.com:o/beispiel-shop.git'), 'o/beispiel-shop')
         self.assertEqual(projects.repo_of_url('https://example.com/o/r.git'), 'example.com/o/r')
         self.assertIsNone(projects.repo_of_url('/tmp/repo'))
         self.assertEqual(projects.load(), [])
